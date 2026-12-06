@@ -569,7 +569,7 @@ export default function App() {
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
             gap: '2rem',
-            marginBottom: '2.5rem',
+            marginBottom: '1.5rem',
           }}
         >
           <div>
