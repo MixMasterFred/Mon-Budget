@@ -213,6 +213,28 @@ export default function App() {
     await saveBudgetLimit(category, safeLimit);
   }
 
+  async function handleSuggestBudgetsFromHistory() {
+    const monthsSet = new Set<string>();
+    const spentByCategory = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.amount < 0 && tx.category !== 'Dépôts / Revenus') {
+        spentByCategory.set(tx.category, (spentByCategory.get(tx.category) ?? 0) + Math.abs(tx.amount));
+        const m = (tx.date ?? '').slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(m)) monthsSet.add(m);
+      }
+    }
+    const monthCount = Math.max(1, monthsSet.size);
+    const nextBudgets = budgets.map((b) => {
+      const spent = spentByCategory.get(b.category) ?? 0;
+      if (spent <= 0) return b;
+      const suggested = Math.ceil((spent / monthCount) / 10) * 10;
+      return { ...b, monthlyLimit: suggested };
+    });
+    setBudgets(nextBudgets);
+    await Promise.all(nextBudgets.map((b) => saveBudgetLimit(b.category, b.monthlyLimit)));
+    setStatus('Budgets suggérés selon ' + monthCount + ' mois d\x27historique.');
+  }
+
   const lastImportBatch = useMemo(() => {
     for (let i = transactions.length - 1; i >= 0; i--) {
       const tx = transactions[i];
@@ -493,7 +515,12 @@ export default function App() {
       </div>
 
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2>Résumé du budget et répartition par catégorie</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+          <h2 style={{ margin: 0 }}>Résumé du budget et répartition par catégorie</h2>
+          <button type="button" onClick={handleSuggestBudgetsFromHistory} style={{ padding: '0.35rem 0.75rem', cursor: 'pointer' }}>
+            Suggérer budgets selon l'historique
+          </button>
+        </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
