@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { extractLinesFromPdf } from './utils/pdfReader';
 import { parseRbcTransactions, type Transaction } from './utils/rbcParser';
+import { detectStatementType } from './utils/detectStatementType';
+import { parseCibcCreditCard } from './utils/cibcCreditCard';
 import {
   clearSavedTransactions,
+  deleteTransactionsByBatchId,
   loadBudgets,
+  loadCategoryRules,
   loadSavedTransactions,
   saveBudgetLimit,
+  saveCategoryRule,
   saveTransactions,
   updateTransactionCategoryInDb,
   type CategoryBudget,
@@ -14,33 +19,77 @@ import {
 const CATEGORIES = [
   'À vérifier',
   'Épicerie',
-  'Repas / Cafétéria',
+  'Restaurants',
   'Pharmacie / Santé',
   'Dépôts / Revenus',
-  'Logement / Factures',
-  'Transport',
+  'Logement',
+  'Essence',
+  'Garage',
   'Loisirs',
+  'Internet',
+  'Cellulaire',
+  'Rénovations',
+  'Intérêts',
+  'Abonnements',
 ];
+
+function normalizeMerchantKey(description: string): string {
+  return description
+    .toLowerCase()
+    .replace(/[#*]\s*[a-z0-9-]+$/i, '')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractPeriodLabel(tx: Transaction): string {
+  const match = tx.id.match(/^cibc-(.+?)-\d+-/i);
+  if (match && match[1]) {
+    const raw = match[1].replace(/_/g, ' ').trim();
+    const dateRangeMatch = raw.match(
+      /((?:\d{1,2}\s+)?(?:janv?|févr?|mars|avr|mai|juin|juil|août|sept?|oct|nov|déc)\w*\s+\d{1,2}(?:\s+\d{4})?\s+au\s+(?:\d{1,2}\s+)?(?:janv?|févr?|mars|avr|mai|juin|juil|août|sept?|oct|nov|déc)\w*\s+\d{1,2}(?:\s+\d{4})?)/i
+    );
+    if (dateRangeMatch && dateRangeMatch[1]) {
+      return dateRangeMatch[1].trim();
+    }
+    if (raw.length > 32) {
+      return `${raw.slice(0, 29).trim()}…`;
+    }
+    return raw;
+  }
+  if (tx.id.toLowerCase().startsWith('cibc-')) {
+    return 'Carte CIBC';
+  }
+  return 'Relevé RBC';
+}
 
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
+  const [categoryRules, setCategoryRules] = useState<Record<string, string>>({});
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('Toutes');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'expenses' | 'deposits'>('all');
+  const [periodFilter, setPeriodFilter] = useState<string>('Toutes');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<'order' | 'amount-desc' | 'amount-asc' | 'date'>('order');
   const [status, setStatus] = useState<string>('Chargement des données locales...');
 
   useEffect(() => {
     async function init() {
       try {
-        const [savedTx, savedBudgets] = await Promise.all([
+        const [savedTx, savedBudgets, savedRules] = await Promise.all([
           loadSavedTransactions(),
           loadBudgets(),
+          loadCategoryRules(),
         ]);
         setTransactions(savedTx);
         setBudgets(savedBudgets);
+        setCategoryRules(savedRules);
+        const ruleCount = Object.keys(savedRules).length;
         setStatus(
           savedTx.length > 0
-            ? `${savedTx.length} transactions chargées depuis IndexedDB (100 % local).`
-            : 'Choisissez un relevé bancaire PDF RBC (100 % local).'
+            ? `${savedTx.length} transactions chargées depuis IndexedDB (${ruleCount} règle(s) apprise(s), 100 % local).`
+            : 'Choisissez un ou plusieurs relevés PDF RBC ou carte de crédit CIBC (100 % local).'
         );
       } catch (err) {
         console.error(err);
@@ -51,37 +100,90 @@ export default function App() {
   }, []);
 
   async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    if (files.length === 0) return;
 
-    setStatus('Analyse du relevé et sauvegarde locale en cours...');
+    setStatus(`Analyse de ${files.length} relevé(s) et application de vos règles en cours...`);
     try {
-      const extracted = await extractLinesFromPdf(file);
-      const parsed = parseRbcTransactions(extracted);
-
-      // Évite les doublons exacts si on ré-importe le même fichier
       const existingIds = new Set(transactions.map((t) => t.id));
-      const newOnes = parsed.filter((t) => !existingIds.has(t.id));
+      const collectedNewOnes: Transaction[] = [];
+      let autoCategorizedCount = 0;
 
-      await saveTransactions(newOnes);
-      const updatedAll = [...transactions, ...newOnes];
+      for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+        const file = files[fileIdx];
+        const batchId = `batch-${Date.now()}-${fileIdx}`;
+        const extracted = await extractLinesFromPdf(file);
+        const fullText = extracted.map((l) => l.text).join('\n');
+        const statementType = detectStatementType(fullText);
+
+        console.log('=== TYPE DÉTECTÉ ===', file.name, '->', statementType);
+
+        const parsed =
+          statementType === 'cibc-credit'
+            ? parseCibcCreditCard(extracted)
+            : parseRbcTransactions(extracted);
+
+        for (const tx of parsed) {
+          if (!existingIds.has(tx.id)) {
+            existingIds.add(tx.id);
+            const merchantKey = normalizeMerchantKey(tx.description);
+            const learnedCategory = categoryRules[merchantKey];
+            if (learnedCategory && learnedCategory !== tx.category) {
+              autoCategorizedCount += 1;
+            }
+            collectedNewOnes.push({
+              ...tx,
+              category: learnedCategory ?? tx.category,
+              sourceBatchId: batchId,
+              sourceFileName: file.name,
+            });
+          }
+        }
+      }
+
+      await saveTransactions(collectedNewOnes);
+      const updatedAll = [...transactions, ...collectedNewOnes];
       setTransactions(updatedAll);
       setStatus(
-        `${newOnes.length} nouvelle(s) transaction(s) ajoutée(s) depuis "${file.name}" (${updatedAll.length} au total dans IndexedDB).`
+        `${collectedNewOnes.length} nouvelle(s) transaction(s) ajoutée(s) depuis ${files.length} fichier(s), dont ${autoCategorizedCount} classée(s) automatiquement (${updatedAll.length} au total dans IndexedDB).`
       );
     } catch (error) {
       console.error(error);
-      setStatus('Erreur lors de la lecture du PDF.');
+      setStatus('Erreur lors de la lecture des PDF.');
     } finally {
       event.target.value = '';
     }
   }
 
   async function handleCategoryChange(id: string, newCategory: string) {
+    const targetTx = transactions.find((tx) => tx.id === id);
+    if (!targetTx) return;
+
+    const merchantKey = normalizeMerchantKey(targetTx.description);
+    const updatedRules = merchantKey
+      ? { ...categoryRules, [merchantKey]: newCategory }
+      : categoryRules;
+
+    if (merchantKey) {
+      setCategoryRules(updatedRules);
+      await saveCategoryRule(merchantKey, newCategory);
+    }
+
+    const matchingIds: string[] = [];
     setTransactions((prev) =>
-      prev.map((tx) => (tx.id === id ? { ...tx, category: newCategory } : tx))
+      prev.map((tx) => {
+        const txKey = normalizeMerchantKey(tx.description);
+        if (tx.id === id || (merchantKey && txKey === merchantKey)) {
+          matchingIds.push(tx.id);
+          return { ...tx, category: newCategory };
+        }
+        return tx;
+      })
     );
-    await updateTransactionCategoryInDb(id, newCategory);
+
+    await Promise.all(
+      matchingIds.map((txId) => updateTransactionCategoryInDb(txId, newCategory))
+    );
   }
 
   async function handleBudgetChange(category: string, valueStr: string) {
@@ -93,10 +195,43 @@ export default function App() {
     await saveBudgetLimit(category, safeLimit);
   }
 
+  const lastImportBatch = useMemo(() => {
+    for (let i = transactions.length - 1; i >= 0; i--) {
+      const tx = transactions[i];
+      if (tx.sourceBatchId) {
+        return {
+          batchId: tx.sourceBatchId,
+          fileName: tx.sourceFileName ?? 'dernier relevé',
+        };
+      }
+    }
+    return null;
+  }, [transactions]);
+
+  async function handleUndoLastImport() {
+    if (!lastImportBatch) return;
+
+    const removedCount = await deleteTransactionsByBatchId(lastImportBatch.batchId);
+    const remaining = transactions.filter(
+      (t) => t.sourceBatchId !== lastImportBatch.batchId
+    );
+
+    setTransactions(remaining);
+    const remainingPeriods = new Set(remaining.map((t) => extractPeriodLabel(t)));
+    if (periodFilter !== 'Toutes' && !remainingPeriods.has(periodFilter)) {
+      setPeriodFilter('Toutes');
+    }
+    setStatus(
+      `Dernier import (${lastImportBatch.fileName}) effacé : ${removedCount} transaction(s) retirée(s).`
+    );
+  }
+
   async function handleClearAll() {
     await clearSavedTransactions();
     setTransactions([]);
-    setStatus('Toutes les transactions locales ont été effacées.');
+    setPeriodFilter('Toutes');
+    setSearchQuery('');
+    setStatus('Toutes les transactions locales ont été effacées (vos règles apprises sont conservées).');
   }
 
   const totalExpenses = useMemo(
@@ -123,60 +258,232 @@ export default function App() {
       }
     }
 
-    const expenseCategories = budgets.filter((b) => b.category !== 'Dépôts / Revenus');
-    return expenseCategories.map((b) => {
-      const spent = spentMap.get(b.category) ?? 0;
-      const remaining = b.monthlyLimit - spent;
-      const ratio = b.monthlyLimit > 0 ? Math.min(100, (spent / b.monthlyLimit) * 100) : 0;
+    const knownCategories = new Set(budgets.map((b) => b.category));
+    const allExpenseCategories = [
+      ...budgets.filter((b) => b.category !== 'Dépôts / Revenus').map((b) => b.category),
+      ...CATEGORIES.filter((c) => c !== 'Dépôts / Revenus' && !knownCategories.has(c)),
+      ...Array.from(spentMap.keys()).filter(
+        (c) => c !== 'Dépôts / Revenus' && !knownCategories.has(c) && !CATEGORIES.includes(c)
+      ),
+    ];
+
+    const uniqueCategories = Array.from(new Set(allExpenseCategories));
+
+    return uniqueCategories.map((category) => {
+      const budgetObj = budgets.find((b) => b.category === category);
+      const monthlyLimit = budgetObj ? budgetObj.monthlyLimit : 0;
+      const spent = spentMap.get(category) ?? 0;
+      const remaining = monthlyLimit - spent;
+      const budgetRatio = monthlyLimit > 0 ? Math.min(100, (spent / monthlyLimit) * 100) : 0;
+      const shareOfExpenses = totalExpenses > 0 ? (spent / totalExpenses) * 100 : 0;
+
       return {
-        category: b.category,
+        category,
         spent,
-        monthlyLimit: b.monthlyLimit,
+        monthlyLimit,
         remaining,
-        ratio,
+        budgetRatio,
+        shareOfExpenses,
       };
     });
-  }, [transactions, budgets]);
+  }, [transactions, budgets, totalExpenses]);
+
+  const topMerchants = useMemo(() => {
+    const map = new Map<string, { description: string; count: number; totalSpent: number }>();
+    for (const tx of transactions) {
+      if (tx.amount < 0) {
+        const key = tx.description.trim();
+        const existing = map.get(key) ?? { description: key, count: 0, totalSpent: 0 };
+        existing.count += 1;
+        existing.totalSpent += Math.abs(tx.amount);
+        map.set(key, existing);
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.totalSpent - a.totalSpent)
+      .slice(0, 10)
+      .map((item) => ({
+        ...item,
+        shareOfExpenses: totalExpenses > 0 ? (item.totalSpent / totalExpenses) * 100 : 0,
+      }));
+  }, [transactions, totalExpenses]);
+
+  const availablePeriods = useMemo(() => {
+    const set = new Set<string>();
+    for (const tx of transactions) {
+      set.add(extractPeriodLabel(tx));
+    }
+    return Array.from(set);
+  }, [transactions]);
+
+  const summaryByPeriod = useMemo(() => {
+    const map = new Map<
+      string,
+      { period: string; count: number; expenses: number; deposits: number }
+    >();
+    for (const tx of transactions) {
+      const period = extractPeriodLabel(tx);
+      const current = map.get(period) ?? { period, count: 0, expenses: 0, deposits: 0 };
+      current.count += 1;
+      if (tx.amount < 0) {
+        current.expenses += Math.abs(tx.amount);
+      } else {
+        current.deposits += tx.amount;
+      }
+      map.set(period, current);
+    }
+    return Array.from(map.values());
+  }, [transactions]);
 
   const visibleTransactions = useMemo(() => {
-    if (selectedCategoryFilter === 'Toutes') return transactions;
-    return transactions.filter((t) => t.category === selectedCategoryFilter);
-  }, [transactions, selectedCategoryFilter]);
+    const q = searchQuery.trim().toLowerCase();
+
+    const filtered = transactions.filter((t) => {
+      if (selectedCategoryFilter !== 'Toutes' && t.category !== selectedCategoryFilter) {
+        return false;
+      }
+      if (typeFilter === 'expenses' && t.amount >= 0) {
+        return false;
+      }
+      if (typeFilter === 'deposits' && t.amount <= 0) {
+        return false;
+      }
+      if (periodFilter !== 'Toutes' && extractPeriodLabel(t) !== periodFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${t.description} ${t.category} ${t.dateLabel}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'amount-desc') {
+      return [...filtered].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    }
+    if (sortBy === 'amount-asc') {
+      return [...filtered].sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount));
+    }
+    if (sortBy === 'date') {
+      return [...filtered].sort((a, b) => a.dateLabel.localeCompare(b.dateLabel, 'fr'));
+    }
+    return filtered;
+  }, [transactions, selectedCategoryFilter, typeFilter, periodFilter, searchQuery, sortBy]);
+
+  function handleExportCsv() {
+    const rowsToExport = visibleTransactions.length > 0 ? visibleTransactions : transactions;
+    if (rowsToExport.length === 0) return;
+
+    const escapeCsv = (val: string | number) => {
+      const str = String(val).split('"').join('""');
+      return `"${str}"`;
+    };
+
+    const header = ['Période / Relevé', 'Date', 'Description', 'Montant ($)', 'Catégorie']
+      .map(escapeCsv)
+      .join(';');
+
+    const lines = rowsToExport.map((tx) =>
+      [
+        extractPeriodLabel(tx),
+        tx.dateLabel,
+        tx.description,
+        tx.amount.toFixed(2).replace('.', ','),
+        tx.category,
+      ]
+        .map(escapeCsv)
+        .join(';')
+    );
+
+    const csvContent = '\uFEFF' + [header, ...lines].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `budget-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
-    <main style={{ maxWidth: 1050, margin: '2rem auto', padding: '0 1rem', fontFamily: 'system-ui, sans-serif' }}>
-      <h1>Budget PDF Local (RBC)</h1>
+    <main
+      style={{
+        maxWidth: 1120,
+        margin: '2rem auto',
+        padding: '0 1rem',
+        fontFamily: 'system-ui, sans-serif',
+      }}
+    >
+      <h1>Budget PDF Local</h1>
       <p>{status}</p>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', marginBottom: '1.5rem' }}>
-        <input type="file" accept="application/pdf" onChange={handleFileChange} />
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          alignItems: 'center',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <input type="file" accept="application/pdf" multiple onChange={handleFileChange} />
         {transactions.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClearAll}
-            style={{ padding: '0.4rem 0.8rem', cursor: 'pointer' }}
-          >
-            Effacer les transactions locales
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              style={{ padding: '0.4rem 0.8rem', cursor: 'pointer' }}
+            >
+              Exporter en CSV ({visibleTransactions.length})
+            </button>
+            {lastImportBatch && (
+              <button
+                type="button"
+                onClick={handleUndoLastImport}
+                style={{ padding: '0.4rem 0.8rem', cursor: 'pointer' }}
+              >
+                Effacer le dernier import ({lastImportBatch.fileName})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleClearAll}
+              style={{ padding: '0.4rem 0.8rem', cursor: 'pointer' }}
+            >
+              Effacer les transactions locales
+            </button>
+          </>
         )}
       </div>
 
-      <div style={{ display: 'flex', gap: '2rem', margin: '1rem 0 2rem', fontWeight: 'bold', fontSize: '1.05rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          gap: '2rem',
+          margin: '1rem 0 2rem',
+          fontWeight: 'bold',
+          fontSize: '1.05rem',
+          flexWrap: 'wrap',
+        }}
+      >
         <span style={{ color: '#b91c1c' }}>Dépenses : {totalExpenses.toFixed(2)} $</span>
-        <span style={{ color: '#15803d' }}>Dépôts : {totalDeposits.toFixed(2)} $</span>
+        <span style={{ color: '#15803d' }}>
+          Dépôts / Paiements : {totalDeposits.toFixed(2)} $
+        </span>
         <span>Solde net : {(totalDeposits - totalExpenses).toFixed(2)} $</span>
       </div>
 
       <section style={{ marginBottom: '2.5rem' }}>
-        <h2>Résumé du budget par catégorie</h2>
+        <h2>Résumé du budget et répartition par catégorie</h2>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
               <th style={{ padding: '0.5rem' }}>Catégorie</th>
               <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépensé</th>
+              <th style={{ padding: '0.5rem', textAlign: 'right' }}>% des dépenses</th>
               <th style={{ padding: '0.5rem', textAlign: 'right' }}>Budget mensuel ($)</th>
               <th style={{ padding: '0.5rem', textAlign: 'right' }}>Écart</th>
-              <th style={{ padding: '0.5rem', width: 180 }}>Progression</th>
+              <th style={{ padding: '0.5rem', width: 180 }}>Progression budget</th>
             </tr>
           </thead>
           <tbody>
@@ -185,7 +492,19 @@ export default function App() {
               return (
                 <tr key={row.category} style={{ borderBottom: '1px solid #eee' }}>
                   <td style={{ padding: '0.5rem', fontWeight: 500 }}>{row.category}</td>
-                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>{row.spent.toFixed(2)} $</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {row.spent.toFixed(2)} $
+                  </td>
+                  <td
+                    style={{
+                      padding: '0.5rem',
+                      textAlign: 'right',
+                      color: '#4b5563',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {row.shareOfExpenses.toFixed(1)} %
+                  </td>
                   <td style={{ padding: '0.5rem', textAlign: 'right' }}>
                     <input
                       type="number"
@@ -202,6 +521,7 @@ export default function App() {
                       textAlign: 'right',
                       color: isOver ? '#b91c1c' : '#15803d',
                       fontWeight: 600,
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {row.monthlyLimit > 0
@@ -210,10 +530,17 @@ export default function App() {
                   </td>
                   <td style={{ padding: '0.5rem' }}>
                     {row.monthlyLimit > 0 ? (
-                      <div style={{ background: '#e5e7eb', height: 10, borderRadius: 5, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          background: '#e5e7eb',
+                          height: 10,
+                          borderRadius: 5,
+                          overflow: 'hidden',
+                        }}
+                      >
                         <div
                           style={{
-                            width: `${row.ratio}%`,
+                            width: `${row.budgetRatio}%`,
                             height: '100%',
                             background: isOver ? '#dc2626' : '#2563eb',
                           }}
@@ -231,23 +558,215 @@ export default function App() {
       </section>
 
       {transactions.length > 0 && (
+        <section
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+            gap: '2rem',
+            marginBottom: '2.5rem',
+          }}
+        >
+          <div>
+            <h2>Top des marchands / descriptions</h2>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
+                  <th style={{ padding: '0.5rem' }}>Description</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Nb</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Total</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Part</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topMerchants.map((m) => (
+                  <tr key={m.description} style={{ borderBottom: '1px solid #eee' }}>
+                    <td style={{ padding: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery(m.description)}
+                        title="Filtrer par cette description"
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: '#1d4ed8',
+                          textDecoration: 'underline',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          fontSize: 'inherit',
+                        }}
+                      >
+                        {m.description}
+                      </button>
+                    </td>
+                    <td style={{ padding: '0.5rem', textAlign: 'right' }}>{m.count}</td>
+                    <td
+                      style={{
+                        padding: '0.5rem',
+                        textAlign: 'right',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {m.totalSpent.toFixed(2)} $
+                    </td>
+                    <td
+                      style={{
+                        padding: '0.5rem',
+                        textAlign: 'right',
+                        color: '#4b5563',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {m.shareOfExpenses.toFixed(1)} %
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h2>Résumé par relevé / période</h2>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
+                  <th style={{ padding: '0.5rem' }}>Relevé / Période</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Op.</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépenses</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépôts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaryByPeriod.map((p) => (
+                  <tr key={p.period} style={{ borderBottom: '1px solid #eee' }}>
+                    <td
+                      style={{
+                        padding: '0.5rem',
+                        fontWeight: 500,
+                        maxWidth: 220,
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {p.period}
+                    </td>
+                    <td style={{ padding: '0.5rem', textAlign: 'right' }}>{p.count}</td>
+                    <td
+                      style={{
+                        padding: '0.5rem',
+                        textAlign: 'right',
+                        color: '#b91c1c',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.expenses.toFixed(2)} $
+                    </td>
+                    <td
+                      style={{
+                        padding: '0.5rem',
+                        textAlign: 'right',
+                        color: '#15803d',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.deposits.toFixed(2)} $
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {transactions.length > 0 && (
         <section>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              marginBottom: '0.75rem',
+            }}
+          >
             <h2>Transactions ({visibleTransactions.length})</h2>
-            <label>
-              Filtrer par catégorie :{' '}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Rechercher une description..."
+                style={{ padding: '0.3rem 0.5rem' }}
+              />
+
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expenses' | 'deposits')}
+              >
+                <option value="all">Tous les montants</option>
+                <option value="expenses">Dépenses seulement</option>
+                <option value="deposits">Dépôts / Paiements seulement</option>
+              </select>
+
+              <select
+                value={periodFilter}
+                onChange={(e) => setPeriodFilter(e.target.value)}
+              >
+                <option value="Toutes">Toutes périodes / relevés</option>
+                {availablePeriods.map((period) => (
+                  <option key={period} value={period}>
+                    {period}
+                  </option>
+                ))}
+              </select>
+
               <select
                 value={selectedCategoryFilter}
                 onChange={(e) => setSelectedCategoryFilter(e.target.value)}
               >
-                <option value="Toutes">Toutes</option>
+                <option value="Toutes">Toutes catégories</option>
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
                 ))}
               </select>
-            </label>
+
+              <select
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(e.target.value as 'order' | 'amount-desc' | 'amount-asc' | 'date')
+                }
+              >
+                <option value="order">Ordre d’importation</option>
+                <option value="amount-desc">Montant décroissant</option>
+                <option value="amount-asc">Montant croissant</option>
+                <option value="date">Date</option>
+              </select>
+
+              {(searchQuery ||
+                typeFilter !== 'all' ||
+                periodFilter !== 'Toutes' ||
+                selectedCategoryFilter !== 'Toutes' ||
+                sortBy !== 'order') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setTypeFilter('all');
+                    setPeriodFilter('Toutes');
+                    setSelectedCategoryFilter('Toutes');
+                    setSortBy('order');
+                  }}
+                  style={{ padding: '0.3rem 0.6rem', cursor: 'pointer' }}
+                >
+                  Réinitialiser filtres
+                </button>
+              )}
+            </div>
           </div>
 
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -270,6 +789,7 @@ export default function App() {
                       textAlign: 'right',
                       color: tx.amount < 0 ? '#b91c1c' : '#15803d',
                       fontWeight: 600,
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {tx.amount.toFixed(2)} $

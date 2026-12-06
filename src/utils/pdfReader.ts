@@ -19,7 +19,7 @@ export interface ExtractedLine {
 
 export async function extractLinesFromPdf(file: File): Promise<ExtractedLine[]> {
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: buffer, verbosity: 0 }).promise;
   const allLines: ExtractedLine[] = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
@@ -66,6 +66,9 @@ export async function extractLinesFromPdf(file: File): Promise<ExtractedLine[]> 
       }
     }
   }
+
+  console.log('=== LIGNES EXTRAITES DU PDF ===');
+  console.log(allLines.map((l) => `[P.${l.page}] ${l.text}`).join('\n'));
 
   return allLines;
 }
