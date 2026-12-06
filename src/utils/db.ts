@@ -24,6 +24,8 @@ export const OFFICIAL_CATEGORIES = [
   'Cellulaire',
   'Rénovations',
   'Intérêts',
+  'Hydro Québec',
+  'Paiement Crédit',
   'Abonnements',
 ] as const;
 
