@@ -272,12 +272,20 @@ export default function App() {
 
     const uniqueCategories = Array.from(new Set(allExpenseCategories));
 
-    return uniqueCategories.map((category) => {
+    return uniqueCategories.map((category) => {      const activeMonths = new Set(
+        transactions
+          .filter((tx) => tx.amount < 0 && (tx.category || 'Autres') === category)
+          .map((tx) => (tx.date || '').slice(0, 7))
+          .filter((m) => /^\d{4}-\d{2}$/.test(m))
+      );
+      const monthCount = Math.max(1, activeMonths.size);
+
       const budgetObj = budgets.find((b) => b.category === category);
       const monthlyLimit = budgetObj ? budgetObj.monthlyLimit : 0;
+      const periodBudget = monthlyLimit * monthCount;
       const spent = spentMap.get(category) ?? 0;
-      const remaining = monthlyLimit - spent;
-      const budgetRatio = monthlyLimit > 0 ? Math.min(100, (spent / monthlyLimit) * 100) : 0;
+      const remaining = periodBudget - spent;
+      const budgetRatio = periodBudget > 0 ? Math.min(100, (spent / periodBudget) * 100) : 0;
       const shareOfExpenses = totalExpenses > 0 ? (spent / totalExpenses) * 100 : 0;
 
       return {
@@ -287,6 +295,8 @@ export default function App() {
         remaining,
         budgetRatio,
         shareOfExpenses,
+        monthCount,
+        monthlyAvg: spent / monthCount,
       };
     });
   }, [transactions, budgets, totalExpenses]);
@@ -493,12 +503,12 @@ export default function App() {
           </thead>
           <tbody>
             {summaryByCategory.map((row) => {
-              const isOver = row.monthlyLimit > 0 && row.spent > row.monthlyLimit;
+              const isOver = row.monthlyLimit > 0 && row.remaining < 0;
               return (
                 <tr key={row.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '0.5rem', fontWeight: 500 }}>{row.category}</td>
                   <td style={{ padding: '0.5rem', textAlign: 'right', whiteSpace: 'nowrap' , fontVariantNumeric: 'tabular-nums'}}>
-                    {formatCad(row.spent)}
+                    {formatCad(row.spent)} <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 400 }}>(moy. {formatCad(row.monthlyAvg)}/mois)</span>
                   </td>
                   <td
                     style={{
