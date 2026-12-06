@@ -80,8 +80,20 @@ function extractPeriodLabel(tx: Transaction): string {
   return 'Relevé RBC';
 }
 
+
+function formatMonthLabel(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  return d.toLocaleDateString("fr-CA", { month: "long", year: "numeric" });
+}
+
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+  const toggleMonth = (m: string) => setCollapsedMonths((prev) => ({ ...prev, [m]: !prev[m] }));
+  const toggleSection = (key: string) => setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [recurringScope, setRecurringScope] = useState<'all' | 'Crédit' | 'Débit'>('all');
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
   const [categoryRules, setCategoryRules] = useState<Record<string, string>>({});
@@ -534,11 +546,11 @@ export default function App() {
         <span>Solde net : {(totalDeposits - totalExpenses).toFixed(2)} $</span>
       </div>
 
-<section style={{ marginBottom: '2.5rem' }}><div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}><h2 style={{ margin: 0 }}>Dépenses récurrentes mensuelles (Crédit / Débit)</h2><label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><span>Mois :</span><input type="month" value={recurringMonth} onChange={(e) => setRecurringMonth(e.target.value)} style={{ padding: '0.3rem 0.5rem' }} /></label><button type="button" onClick={() => handleImportRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: '0.35rem 0.75rem', cursor: 'pointer' }}>Importer les récurrences du mois</button><label style={{display:"flex",alignItems:"center",gap:"0.4rem"}}><span>Type :</span><select value={recurringScope} onChange={(e)=>setRecurringScope(e.target.value as "all" | "Crédit" | "Débit")} style={{padding:"0.3rem 0.5rem"}}><option value="all">Tous (Crédit + Débit)</option><option value="Crédit">Crédit seulement</option><option value="Débit">Débit seulement</option></select></label><button type="button" onClick={() => handleRemoveRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: "0.35rem 0.75rem", cursor: "pointer" }}>Retirer les récurrences du mois</button></div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}><div><h3 style={{ marginTop: 0 }}>Crédit — {totalRecurringCredit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringCreditItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Crédit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringCredit.toFixed(2)} $</td></tr></tfoot></table></div><div><h3 style={{ marginTop: 0 }}>Débit — {totalRecurringDebit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringDebitItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Débit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringDebit.toFixed(2)} $</td></tr></tfoot></table></div></div><p style={{ fontWeight: 'bold', marginTop: '0.75rem' }}>Total récurrent mensuel combiné (Crédit + Débit) : {totalRecurringAll.toFixed(2)} $</p></section>
+<section style={{ marginBottom: '2.5rem' }}><div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}><button type="button" aria-expanded={!collapsedSections.recurring} onClick={() => toggleSection('recurring')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.recurring ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Dépenses récurrentes mensuelles (Crédit / Débit)</h2><label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><span>Mois :</span><input type="month" value={recurringMonth} onChange={(e) => setRecurringMonth(e.target.value)} style={{ padding: '0.3rem 0.5rem' }} /></label><button type="button" onClick={() => handleImportRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: '0.35rem 0.75rem', cursor: 'pointer' }}>Importer les récurrences du mois</button><label style={{display:"flex",alignItems:"center",gap:"0.4rem"}}><span>Type :</span><select value={recurringScope} onChange={(e)=>setRecurringScope(e.target.value as "all" | "Crédit" | "Débit")} style={{padding:"0.3rem 0.5rem"}}><option value="all">Tous (Crédit + Débit)</option><option value="Crédit">Crédit seulement</option><option value="Débit">Débit seulement</option></select></label><button type="button" onClick={() => handleRemoveRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: "0.35rem 0.75rem", cursor: "pointer" }}>Retirer les récurrences du mois</button></div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}><div><h3 style={{ marginTop: 0 }}>Crédit — {totalRecurringCredit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringCreditItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Crédit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringCredit.toFixed(2)} $</td></tr></tfoot></table></div><div><h3 style={{ marginTop: 0 }}>Débit — {totalRecurringDebit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringDebitItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Débit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringDebit.toFixed(2)} $</td></tr></tfoot></table></div></div><p style={{ fontWeight: 'bold', marginTop: '0.75rem' }}>Total récurrent mensuel combiné (Crédit + Débit) : {totalRecurringAll.toFixed(2)} $</p></section>
       <section style={{ marginBottom: '2.5rem' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-          <h2 style={{ margin: 0 }}>Résumé du budget et répartition par catégorie</h2>
+          <button type="button" aria-expanded={!collapsedSections.summary} onClick={() => toggleSection('summary')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.summary ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé du budget et répartition par catégorie</h2>
           
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -633,7 +645,7 @@ export default function App() {
           }}
         >
           <div>
-            <h2>Top des marchands / descriptions</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.merchants} onClick={() => toggleSection('merchants')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.merchants ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Top des marchands / descriptions</h2></div>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
@@ -693,7 +705,7 @@ export default function App() {
           </div>
 
           <div>
-            <h2>Résumé par relevé / période</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.statements} onClick={() => toggleSection('statements')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.statements ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé par relevé / période</h2></div>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
@@ -757,7 +769,7 @@ export default function App() {
               marginBottom: '0.75rem',
             }}
           >
-            <h2>Transactions ({visibleTransactions.length})</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.transactions} onClick={() => toggleSection('transactions')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.transactions ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Transactions ({visibleTransactions.length})</h2></div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
               <input
@@ -835,47 +847,66 @@ export default function App() {
             </div>
           </div>
 
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
-                <th style={{ padding: '0.5rem' }}>Date</th>
-                <th style={{ padding: '0.5rem' }}>Description</th>
-                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Montant</th>
-                <th style={{ padding: '0.5rem' }}>Catégorie</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleTransactions.map((tx) => (
-                <tr key={tx.id} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '0.5rem', whiteSpace: 'nowrap' }}>{formatTxDate(tx)}</td>
-                  <td style={{ padding: '0.5rem' }}>{tx.description}</td>
-                  <td
-                    style={{
-                      padding: '0.5rem',
-                      textAlign: 'right',
-                      color: tx.amount < 0 ? '#b91c1c' : '#15803d',
-                      fontWeight: 600,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {tx.amount.toFixed(2)} $
-                  </td>
-                  <td style={{ padding: '0.5rem' }}>
-                    <select
-                      value={tx.category}
-                      onChange={(e) => handleCategoryChange(tx.id, e.target.value)}
-                    >
-                      {CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {(() => {
+const groups = Array.from(visibleTransactions.reduce((acc, tx) => {
+const k = /^\d{4}-\d{2}/.test(tx.date) ? tx.date.slice(0, 7) : 'Sans date';
+const arr = acc.get(k) ?? [];
+arr.push(tx);
+acc.set(k, arr);
+return acc;
+}, new Map<string, typeof visibleTransactions>()));
+const keys = groups.map(([k]) => k);
+const totalCred = visibleTransactions.reduce((sum, t) => t.amount > 0 ? sum + t.amount : sum, 0);
+const totalDeb = visibleTransactions.reduce((sum, t) => t.amount < 0 ? sum + t.amount : sum, 0);
+const totalNet = visibleTransactions.reduce((sum, t) => sum + t.amount, 0);
+return (
+<div>
+<div style={{ display: 'flex', gap: '1.25rem', padding: '0.5rem 0.75rem', background: '#eef2ff', borderRadius: '4px', marginBottom: '0.65rem', flexWrap: 'wrap', fontWeight: 600 }}>
+<span>Transactions : {visibleTransactions.length}</span>
+<span style={{ color: '#15803d' }}>Crédits : +{totalCred.toFixed(2)} $</span>
+<span style={{ color: '#b91c1c' }}>Débits : {totalDeb.toFixed(2)} $</span>
+<span style={{ marginLeft: 'auto', color: totalNet < 0 ? '#b91c1c' : '#15803d' }}>Solde net : {totalNet.toFixed(2)} $</span>
+</div>
+<div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+<button type="button" onClick={() => setCollapsedMonths(Object.fromEntries(keys.map((k) => [k, true])))} style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}>Tout réduire (mois)</button>
+<button type="button" onClick={() => setCollapsedMonths({})} style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}>Tout développer (mois)</button>
+</div>
+{groups.map(([monthKey, monthTxs]) => {
+const isCol = !!collapsedMonths[monthKey];
+const tot = monthTxs.reduce((sum, t) => sum + t.amount, 0);
+const cred = monthTxs.reduce((sum, t) => t.amount > 0 ? sum + t.amount : sum, 0);
+const deb = monthTxs.reduce((sum, t) => t.amount < 0 ? sum + t.amount : sum, 0);
+return (
+<div key={monthKey} style={{ marginBottom: '1.25rem' }}>
+<div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.65rem', background: '#f5f5f5', borderRadius: '4px', marginBottom: isCol ? 0 : '0.4rem' }}>
+<button type="button" aria-expanded={!isCol} onClick={() => toggleMonth(monthKey)} style={{ padding: '0.2rem 0.55rem', cursor: 'pointer' }}>{isCol ? '▸ Développer' : '▾ Réduire'}</button>
+<strong>{formatMonthLabel(monthKey)}</strong>
+<span>({monthTxs.length})</span>
+<span style={{ marginLeft: 'auto', color: '#15803d', fontWeight: 500 }}>Crédits : +{cred.toFixed(2)} $</span>
+<span style={{ color: '#b91c1c', fontWeight: 500 }}>Débits : {deb.toFixed(2)} $</span>
+<span style={{ fontWeight: 600, color: tot < 0 ? '#b91c1c' : '#15803d' }}>Net : {tot.toFixed(2)} $</span>
+</div>
+{!isCol && (
+<table style={{ width: '100%', borderCollapse: 'collapse' }}>
+<thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.5rem' }}>Date</th><th style={{ padding: '0.5rem' }}>Description</th><th style={{ padding: '0.5rem', textAlign: 'right' }}>Montant</th><th style={{ padding: '0.5rem' }}>Catégorie</th></tr></thead>
+<tbody>
+{monthTxs.map((tx) => (
+<tr key={tx.id} style={{ borderBottom: '1px solid #eee' }}>
+<td style={{ padding: '0.5rem', whiteSpace: 'nowrap' }}>{formatTxDate(tx)}</td>
+<td style={{ padding: '0.5rem' }}>{tx.description}</td>
+<td style={{ padding: '0.5rem', textAlign: 'right', color: tx.amount < 0 ? '#b91c1c' : '#15803d', fontWeight: 600, whiteSpace: 'nowrap' }}>{tx.amount.toFixed(2)} $</td>
+<td style={{ padding: '0.5rem' }}><select value={tx.category} onChange={(e) => handleCategoryChange(tx.id, e.target.value)}>{CATEGORIES.map((cat) => (<option key={cat} value={cat}>{cat}</option>))}</select></td>
+</tr>
+))}
+</tbody>
+</table>
+)}
+</div>
+);
+})}
+</div>
+);
+})()}
         </section>
       )}
     </main>
