@@ -5,7 +5,6 @@ import { detectStatementType } from './utils/detectStatementType';
 import { parseCibcCreditCard } from './utils/cibcCreditCard';
 import {
   clearSavedTransactions,
-  deleteTransactionsByBatchId,
   loadBudgets,
   loadCategoryRules,
   loadSavedTransactions,
@@ -94,7 +93,6 @@ export default function App() {
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const toggleMonth = (m: string) => setCollapsedMonths((prev) => ({ ...prev, [m]: !prev[m] }));
   const toggleSection = (key: string) => setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  const [recurringScope, setRecurringScope] = useState<'all' | 'Crédit' | 'Débit'>('all');
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
   const [categoryRules, setCategoryRules] = useState<Record<string, string>>({});
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('Toutes');
@@ -223,82 +221,7 @@ export default function App() {
     );
     await saveBudgetLimit(category, safeLimit);
   }
-
-  const [recurringMonth, setRecurringMonth] = useState<string>('2026-08');
-  const recurringCreditItems = [
-    { id: 'rec-credit-caa', label: 'CAA', source: 'Crédit' as const, amount: 29.32, dayOfMonth: 2, category: 'Abonnements' },
-    { id: 'rec-credit-zoleo', label: 'Zoleo', source: 'Crédit' as const, amount: 26.25, dayOfMonth: 10, category: 'Abonnements' },
-    { id: 'rec-credit-spotify', label: 'Spotify', source: 'Crédit' as const, amount: 24.13, dayOfMonth: 10, category: 'Abonnements' },
-    { id: 'rec-credit-fizz', label: 'FIZZ (récurrent)', source: 'Crédit' as const, amount: 79.48, dayOfMonth: 14, category: 'Abonnements' },
-    { id: 'rec-credit-cancer', label: 'Cancer', source: 'Crédit' as const, amount: 42.3, dayOfMonth: 17, category: 'Abonnements' },
-    { id: 'rec-credit-netflix', label: 'Netflix', source: 'Crédit' as const, amount: 27.58, dayOfMonth: 28, category: 'Abonnements' },
-  ];
-  const recurringDebitItems = [
-    { id: 'rec-debit-gendron', label: 'Gendron (Maison)', source: 'Débit' as const, amount: 128.69, dayOfMonth: 1, category: 'Assurances' },
-    { id: 'rec-debit-intact', label: 'Intact (Auto)', source: 'Débit' as const, amount: 90, dayOfMonth: 3, category: 'Assurances' },
-    { id: 'rec-debit-cogeco', label: 'Cogeco', source: 'Débit' as const, amount: 70, dayOfMonth: 8, category: 'Logement' },
-    { id: 'rec-debit-affirm', label: 'Affirm', source: 'Débit' as const, amount: 64.63, dayOfMonth: 12, category: 'Autres' },
-    { id: 'rec-debit-hydro', label: 'Hydro', source: 'Débit' as const, amount: 250, dayOfMonth: 25, category: 'Logement' },
-    { id: 'rec-debit-humania', label: 'Humania', source: 'Débit' as const, amount: 17.01, dayOfMonth: 28, category: 'Assurances' },
-    { id: 'rec-debit-youtube', label: 'PayPal Youtube', source: 'Débit' as const, amount: 14.94, dayOfMonth: 29, category: 'Abonnements' },
-    { id: 'rec-debit-hypotheque', label: 'Hypothèque', source: 'Débit' as const, amount: 555.15, dayOfMonth: 30, category: 'Logement' },
-    { id: 'rec-debit-marge', label: 'Marge', source: 'Débit' as const, amount: 153.13, dayOfMonth: 30, category: 'Logement' },
-  ];
-  const RECURRING_MONTHLY_EXPENSES = [...recurringCreditItems, ...recurringDebitItems];
-  const totalRecurringCredit = recurringCreditItems.reduce((s, i) => s + i.amount, 0);
-  const totalRecurringDebit = recurringDebitItems.reduce((s, i) => s + i.amount, 0);
-  const totalRecurringAll = totalRecurringCredit + totalRecurringDebit;
-  async function handleImportRecurringExpenses(monthPrefix = recurringMonth, scope: 'all' | 'Crédit' | 'Débit' = recurringScope) {
-    if (!/^\d{4}-\d{2}$/.test(monthPrefix)) { setStatus('Format de mois invalide (attendu : AAAA-MM).'); return; }
-    const existing = new Set(transactions.map((t) => t.date + '|' + t.description + '|' + t.amount));
-    const [y, m] = monthPrefix.split('-').map(Number);
-    const maxDay = new Date(y, m, 0).getDate();
-    const pool = scope === 'all' ? RECURRING_MONTHLY_EXPENSES : RECURRING_MONTHLY_EXPENSES.filter((i) => i.source === scope);
-    const toAdd = pool.map((item) => { const d = String(Math.min(item.dayOfMonth, maxDay)).padStart(2, '0'); return { id: item.id + '-' + monthPrefix, date: monthPrefix + '-' + d, description: '[' + item.source + '] ' + item.label, amount: -Math.abs(item.amount), category: (OFFICIAL_CATEGORIES as readonly string[]).includes(item.category) ? item.category : 'À vérifier', merchantKey: item.id }; }).filter((tx) => !existing.has(tx.date + '|' + tx.description + '|' + tx.amount));
-    if (!toAdd.length) { setStatus('Aucune nouvelle dépense récurrente (' + (scope === 'all' ? 'Tous' : scope) + ') à importer pour ' + monthPrefix + '.'); return; }
-    setTransactions((prev) => [...toAdd, ...prev]);
-    setStatus(toAdd.length + ' dépense(s) récurrente(s) (' + (scope === 'all' ? 'Tous' : scope) + ') importée(s) pour ' + monthPrefix + '.');
-  }
-  async function handleRemoveRecurringExpenses(monthPrefix = recurringMonth, scope: 'all' | 'Crédit' | 'Débit' = recurringScope) {
-    if (!/^\d{4}-\d{2}$/.test(monthPrefix)) { setStatus('Format de mois invalide (attendu : AAAA-MM).'); return; }
-    const ok = (tx: Transaction) => typeof tx.id === 'string' && tx.id.endsWith('-' + monthPrefix) && (scope === 'all' ? (tx.id.startsWith('rec-credit-') || tx.id.startsWith('rec-debit-')) : scope === 'Crédit' ? tx.id.startsWith('rec-credit-') : tx.id.startsWith('rec-debit-'));
-    const count = transactions.filter(ok).length;
-    if (!count) { setStatus('Aucune dépense récurrente (' + (scope === 'all' ? 'Tous' : scope) + ') à retirer pour ' + monthPrefix + '.'); return; }
-    setTransactions((prev) => prev.filter((tx) => !ok(tx)));
-    setStatus(count + ' dépense(s) récurrente(s) (' + (scope === 'all' ? 'Tous' : scope) + ') retirée(s) pour ' + monthPrefix + '.');
-  }
-  const lastImportBatch = useMemo(() => {
-    for (let i = transactions.length - 1; i >= 0; i--) {
-      const tx = transactions[i];
-      if (tx.sourceBatchId) {
-        return {
-          batchId: tx.sourceBatchId,
-          fileName: tx.sourceFileName ?? 'dernier relevé',
-        };
-      }
-    }
-    return null;
-  }, [transactions]);
-
-  async function handleUndoLastImport() {
-    if (!lastImportBatch) return;
-
-    const removedCount = await deleteTransactionsByBatchId(lastImportBatch.batchId);
-    const remaining = transactions.filter(
-      (t) => t.sourceBatchId !== lastImportBatch.batchId
-    );
-
-    setTransactions(remaining);
-    const remainingPeriods = new Set(remaining.map((t) => extractPeriodLabel(t)));
-    if (periodFilter !== 'Toutes' && !remainingPeriods.has(periodFilter)) {
-      setPeriodFilter('Toutes');
-    }
-    setStatus(
-      `Dernier import (${lastImportBatch.fileName}) effacé : ${removedCount} transaction(s) retirée(s).`
-    );
-  }
-
-  async function handleClearAll() {
+    async function handleClearAll() {
     await clearSavedTransactions();
     setTransactions([]);
     setPeriodFilter('Toutes');
@@ -508,15 +431,6 @@ export default function App() {
             >
               Exporter en CSV ({visibleTransactions.length})
             </button>
-            {lastImportBatch && (
-              <button
-                type="button"
-                onClick={handleUndoLastImport}
-                style={{ padding: '0.4rem 0.8rem', cursor: 'pointer' }}
-              >
-                Effacer le dernier import ({lastImportBatch.fileName})
-              </button>
-            )}
             <button
               type="button"
               onClick={handleClearAll}
@@ -545,13 +459,13 @@ export default function App() {
         <span>Solde net : {(totalDeposits - totalExpenses).toFixed(2)} $</span>
       </div>
 
-<section style={{ marginBottom: '2.5rem' }}><div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}><button type="button" aria-expanded={!collapsedSections.recurring} onClick={() => toggleSection('recurring')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.recurring ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Dépenses récurrentes mensuelles (Crédit / Débit)</h2><label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><span>Mois :</span><input type="month" value={recurringMonth} onChange={(e) => setRecurringMonth(e.target.value)} style={{ padding: '0.3rem 0.5rem' }} /></label><button type="button" onClick={() => handleImportRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: '0.35rem 0.75rem', cursor: 'pointer' }}>Importer les récurrences du mois</button><label style={{display:"flex",alignItems:"center",gap:"0.4rem"}}><span>Type :</span><select value={recurringScope} onChange={(e)=>setRecurringScope(e.target.value as "all" | "Crédit" | "Débit")} style={{padding:"0.3rem 0.5rem"}}><option value="all">Tous (Crédit + Débit)</option><option value="Crédit">Crédit seulement</option><option value="Débit">Débit seulement</option></select></label><button type="button" onClick={() => handleRemoveRecurringExpenses(recurringMonth, recurringScope)} style={{ padding: "0.35rem 0.75rem", cursor: "pointer" }}>Retirer les récurrences du mois</button></div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}><div><h3 style={{ marginTop: 0 }}>Crédit — {totalRecurringCredit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringCreditItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Crédit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringCredit.toFixed(2)} $</td></tr></tfoot></table></div><div><h3 style={{ marginTop: 0 }}>Débit — {totalRecurringDebit.toFixed(2)} $</h3><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.45rem' }}>Jour</th><th style={{ padding: '0.45rem' }}>Dépense</th><th style={{ padding: '0.45rem' }}>Catégorie</th><th style={{ padding: '0.45rem', textAlign: 'right' }}>Montant</th></tr></thead><tbody>{recurringDebitItems.map((item) => (<tr key={item.id} style={{ borderBottom: '1px solid #eee' }}><td style={{ padding: '0.45rem' }}>{String(item.dayOfMonth).padStart(2, '0')}</td><td style={{ padding: '0.45rem' }}>{item.label}</td><td style={{ padding: '0.45rem' }}>{item.category}</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{item.amount.toFixed(2)} $</td></tr>))}</tbody><tfoot><tr style={{ borderTop: '2px solid #ccc', fontWeight: 'bold' }}><td colSpan={3} style={{ padding: '0.45rem' }}>Sous-total Débit</td><td style={{ padding: '0.45rem', textAlign: 'right', whiteSpace: 'nowrap' }}>{totalRecurringDebit.toFixed(2)} $</td></tr></tfoot></table></div></div><p style={{ fontWeight: 'bold', marginTop: '0.75rem' }}>Total récurrent mensuel combiné (Crédit + Débit) : {totalRecurringAll.toFixed(2)} $</p></section>
       <section style={{ marginBottom: '2.5rem' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
           <button type="button" aria-expanded={!collapsedSections.summary} onClick={() => toggleSection('summary')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.summary ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé du budget et répartition par catégorie</h2>
           
         </div>
+        {!collapsedSections.summary && (
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
@@ -632,6 +546,7 @@ export default function App() {
             })}
           </tbody>
         </table>
+        )}
       </section>
 
       {transactions.length > 0 && (
@@ -645,6 +560,7 @@ export default function App() {
         >
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.merchants} onClick={() => toggleSection('merchants')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.merchants ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Top des marchands / descriptions</h2></div>
+            {!collapsedSections.merchants && (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
@@ -701,10 +617,12 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+            )}
           </div>
 
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.statements} onClick={() => toggleSection('statements')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.statements ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé par relevé / période</h2></div>
+            {!collapsedSections.statements && (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
@@ -752,6 +670,7 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         </section>
       )}
@@ -769,6 +688,7 @@ export default function App() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.transactions} onClick={() => toggleSection('transactions')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.transactions ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Transactions ({visibleTransactions.length})</h2></div>
+
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
               <input
@@ -846,6 +766,7 @@ export default function App() {
               )}
             </div>
           </div>
+            {!collapsedSections.transactions && (<>
 
           {(() => {
 const groups = Array.from(visibleTransactions.reduce((acc, tx) => {
@@ -907,6 +828,7 @@ return (
 </div>
 );
 })()}
+            </>)}
         </section>
       )}
     </main>
