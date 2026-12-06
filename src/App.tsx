@@ -300,10 +300,10 @@ export default function App() {
 
       const budgetObj = budgets.find((b) => b.category === category);
       const monthlyLimit = budgetObj ? budgetObj.monthlyLimit : 0;
-      const periodBudget = monthlyLimit * monthCount;
       const spent = spentMap.get(category) ?? 0;
-      const remaining = periodBudget - spent;
-      const budgetRatio = periodBudget > 0 ? Math.min(100, (spent / periodBudget) * 100) : 0;
+      const monthlyAvg = spent / monthCount;
+      const remaining = monthlyLimit - monthlyAvg;
+      const budgetRatio = monthlyLimit > 0 ? Math.min(100, (monthlyAvg / monthlyLimit) * 100) : 0;
       const shareOfExpenses = totalExpenses > 0 ? (spent / totalExpenses) * 100 : 0;
 
       return {
