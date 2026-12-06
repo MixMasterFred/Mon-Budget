@@ -779,6 +779,7 @@ export default function App() {
                 style={{ padding: '0.3rem 0.5rem' }}
               />
 
+              {searchQuery && (<button type="button" onClick={() => setSearchQuery('')} style={{ padding: '0.3rem 0.5rem', cursor: 'pointer' }}>Effacer</button>)}
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | 'expenses' | 'deposits')}
