@@ -33,6 +33,38 @@ const CATEGORIES = [
   'Abonnements',
 ];
 
+const MONTHS_FR = [
+  'janv.',
+  'févr.',
+  'mars',
+  'avr.',
+  'mai',
+  'juin',
+  'juil.',
+  'août',
+  'sept.',
+  'oct.',
+  'nov.',
+  'déc.',
+];
+
+function formatTxDate(tx: Transaction): string {
+  const raw = (tx.date ?? '').trim();
+  if (!raw) return '—';
+
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const day = Number.parseInt(isoMatch[3], 10);
+    const monthIndex = Number.parseInt(isoMatch[2], 10) - 1;
+    const year = isoMatch[1];
+    if (monthIndex >= 0 && monthIndex < 12) {
+      return `${day} ${MONTHS_FR[monthIndex]} ${year}`;
+    }
+  }
+
+  return raw;
+}
+
 function normalizeMerchantKey(description: string): string {
   return description
     .toLowerCase()
@@ -352,7 +384,8 @@ export default function App() {
         return false;
       }
       if (q) {
-        const hay = `${t.description} ${t.category} ${t.dateLabel}`.toLowerCase();
+        const formattedDate = formatTxDate(t).toLowerCase();
+        const hay = `${t.description} ${t.category} ${t.date ?? ''} ${formattedDate}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -365,7 +398,7 @@ export default function App() {
       return [...filtered].sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount));
     }
     if (sortBy === 'date') {
-      return [...filtered].sort((a, b) => a.dateLabel.localeCompare(b.dateLabel, 'fr'));
+      return [...filtered].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '', 'fr'));
     }
     return filtered;
   }, [transactions, selectedCategoryFilter, typeFilter, periodFilter, searchQuery, sortBy]);
@@ -386,7 +419,7 @@ export default function App() {
     const lines = rowsToExport.map((tx) =>
       [
         extractPeriodLabel(tx),
-        tx.dateLabel,
+        tx.date ?? formatTxDate(tx),
         tx.description,
         tx.amount.toFixed(2).replace('.', ','),
         tx.category,
@@ -698,7 +731,7 @@ export default function App() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Rechercher une description..."
+                placeholder="Rechercher une description ou date..."
                 style={{ padding: '0.3rem 0.5rem' }}
               />
 
@@ -781,7 +814,7 @@ export default function App() {
             <tbody>
               {visibleTransactions.map((tx) => (
                 <tr key={tx.id} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '0.5rem' }}>{tx.dateLabel}</td>
+                  <td style={{ padding: '0.5rem', whiteSpace: 'nowrap' }}>{formatTxDate(tx)}</td>
                   <td style={{ padding: '0.5rem' }}>{tx.description}</td>
                   <td
                     style={{

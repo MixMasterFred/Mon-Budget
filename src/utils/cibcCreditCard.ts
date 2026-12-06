@@ -11,6 +11,56 @@ const DATE_PAIR_REGEX = new RegExp(
 
 const AMOUNT_AT_END_REGEX = /(-?\d{1,3}(?:[\s\u00A0]\d{3})*[.,]\d{2})\s*\$?$/;
 
+const MONTH_TO_NUM: Record<string, string> = {
+  janv: '01',
+  jan: '01',
+  févr: '02',
+  fevr: '02',
+  fév: '02',
+  fev: '02',
+  mars: '03',
+  avr: '04',
+  mai: '05',
+  juin: '06',
+  juil: '07',
+  jlt: '07',
+  août: '08',
+  aout: '08',
+  aoû: '08',
+  sept: '09',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  déc: '12',
+  dec: '12',
+};
+
+function stripAccents(str: string): string {
+  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function toIsoDate(dateLabel: string, year = '2026'): string {
+  const clean = stripAccents(dateLabel.toLowerCase()).replace(/\s+/g, ' ').trim();
+  const match = clean.match(/^([a-z]+)\s+(\d{1,2})$/);
+  if (!match) return `${year}-01-01`;
+
+  const month = MONTH_TO_NUM[match[1]] ?? '01';
+  const day = match[2].padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function buildMerchantKey(description: string): string {
+  const cleaned = stripAccents(description)
+    .toUpperCase()
+    .replace(/#\d+/g, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return cleaned || description.toUpperCase().trim();
+}
+
 function parseFrAmount(raw: string): number {
   const cleaned = raw.replace(/[\s\u00A0]+/g, '').replace(',', '.');
   return Number.parseFloat(cleaned);
@@ -157,108 +207,20 @@ export function parseCibcCreditCard(lines: ExtractedLine[]): Transaction[] {
 
   let section: 'none' | 'payments' | 'interest' | 'charges' = 'none';
   let periodSuffix = 'cibc';
+  let statementYear = '2026';
 
   for (let i = 0; i < lines.length; i++) {
     const text = lines[i].text.trim();
     if (!text) continue;
 
     // Détecte la période du relevé pour rendre les IDs uniques d'un mois à l'autre
-    const periodMatch = text.match(/Opérations\s+(.+?)\s+au\s+(.+?)(?:\s+\d{4})?$/i);
+    const periodMatch = text.match(/Opérations\s+(.+?)\s+au\s+(.+?)(?:\s+(\d{4}))?$/i);
     if (periodMatch) {
       periodSuffix = text.replace(/\s+/g, '_').toLowerCase();
+      if (periodMatch[3]) {
+        statementYear = periodMatch[3];
+      }
     }
 
     // Changement de section
-    if (/^Vos paiements$/i.test(text)) {
-      section = 'payments';
-      continue;
-    }
-    if (/^Vos intérêts$/i.test(text)) {
-      section = 'interest';
-      continue;
-    }
-    if (/^Vos nouveaux frais et crédits/i.test(text)) {
-      section = 'charges';
-      continue;
-    }
-
-    // Fin des tableaux d'opérations de la page courante
-    if (
-      /^Total des paiements/i.test(text) ||
-      /^Total des intérêts pour la période/i.test(text) ||
-      /^Total pour\s+/i.test(text) ||
-      /^Rapport de dépenses IntelliCrédit/i.test(text) ||
-      /^Votre centre de message/i.test(text) ||
-      /^Renseignements sur votre compte/i.test(text)
-    ) {
-      section = 'none';
-      continue;
-    }
-
-    // Ignore les lignes de continuation de catégorie ou métadonnées
-    if (
-      section === 'none' ||
-      /^ménage$/i.test(text) ||
-      /^financiers$/i.test(text) ||
-      /^Page \d+ de \d+$/i.test(text) ||
-      /^No de carte\s+/i.test(text) ||
-      /^Date\s+Date$/i.test(text) ||
-      /^de l’opér\./i.test(text) ||
-      /^\*[^*]+\*$/.test(text) ||
-      /^[.\-_=]{3,}$/.test(text)
-    ) {
-      continue;
-    }
-
-    const dateMatch = text.match(DATE_PAIR_REGEX);
-    if (!dateMatch) continue;
-
-    const [, txDate, , restAfterDates] = dateMatch;
-    const amountMatch = restAfterDates.match(AMOUNT_AT_END_REGEX);
-    if (!amountMatch) continue;
-
-    const rawAmountStr = amountMatch[1];
-    const parsedAbsAmount = parseFrAmount(rawAmountStr);
-    if (Number.isNaN(parsedAbsAmount)) continue;
-
-    let beforeAmount = restAfterDates.slice(0, amountMatch.index).trim();
-
-    // Si la ligne suivante est une suite de description (pas une nouvelle date ni une catégorie)
-    const nextLine = lines[i + 1]?.text.trim() ?? '';
-    if (
-      nextLine &&
-      !DATE_PAIR_REGEX.test(nextLine) &&
-      !/^(ménage|financiers|Total |Page \d+|No de carte)/i.test(nextLine) &&
-      !/^[.\-_=]{3,}$/.test(nextLine) &&
-      nextLine.length <= 35 &&
-      !/\d+[.,]\d{2}\s*\$?$/.test(nextLine)
-    ) {
-      beforeAmount = `${beforeAmount} ${nextLine}`.trim();
-    }
-
-    const description = cleanDescription(beforeAmount);
-    if (!description) continue;
-
-    const isPayment = section === 'payments';
-    const hasExplicitMinus = /^-/.test(rawAmountStr.trim());
-    // Paiement ou crédit explicite (-) = positif (+), achat / frais / intérêt = négatif (-)
-    const signedAmount =
-      isPayment || hasExplicitMinus
-        ? Math.abs(parsedAbsAmount)
-        : -Math.abs(parsedAbsAmount);
-
-    const id = `cibc-${periodSuffix}-${lines[i].page}-${i}-${txDate}-${description}-${signedAmount.toFixed(2)}`
-      .toLowerCase()
-      .replace(/\s+/g, '-');
-
-    results.push({
-      id,
-      dateLabel: txDate,
-      description,
-      amount: signedAmount,
-      category: mapCibcCategory(text, description, isPayment),
-    } as Transaction);
-  }
-
-return results;
-}
+    if (/^Vos paiements$/i.test(text))

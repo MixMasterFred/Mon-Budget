@@ -1,159 +1,208 @@
-import type { ExtractedLine } from './pdfReader';
-
 export interface Transaction {
   id: string;
-  dateLabel: string;
+  date: string;
   description: string;
+  merchantKey: string;
   amount: number;
   category: string;
   sourceBatchId?: string;
   sourceFileName?: string;
 }
 
-const RBC_DATE_REGEX =
-  /^(?:\d{1,2}\s+)?(?:janv?|févr?|fevr?|mars|avr|mai|juin|juil|jlt|août|aout|aoû|sept?|oct|nov|déc|dec)\s+\d{1,2}(?:\s+\d{4})?/i;
-
-const RBC_AMOUNT_REGEX = /(-?\d{1,3}(?:[\s\u00A0]\d{3})*[.,]\d{2})\s*\$?$/;
-
-function parseRbcAmount(raw: string): number {
-  const cleaned = raw.replace(/[\s\u00A0]+/g, '').replace(',', '.');
-  return Number.parseFloat(cleaned);
+export interface PdfLineItem {
+  text: string;
+  page?: number;
+  y?: number;
+  x?: number;
 }
 
-function classifyRbcTransaction(description: string, amount: number): string {
-  const lower = description.toLowerCase();
+const MONTH_MAP: Record<string, string> = {
+  janv: '01',
+  jan: '01',
+  fevr: '02',
+  feb: '02',
+  mars: '03',
+  mar: '03',
+  avr: '04',
+  apr: '04',
+  mai: '05',
+  may: '05',
+  juin: '06',
+  jun: '06',
+  juil: '07',
+  jul: '07',
+  jlt: '07',
+  aout: '08',
+  aou: '08',
+  aug: '08',
+  sept: '09',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12',
+};
 
-  if (amount > 0) {
-    return 'Dépôts / Revenus';
-  }
+function stripAccents(str: string): string {
+  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
 
+export function normalizeMerchantKey(description: string): string {
+  const cleaned = stripAccents(description)
+    .toUpperCase()
+    .replace(/#\d+/g, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return cleaned || description.toUpperCase().trim();
+}
+
+function parseFrenchDayMonth(line: string, fallbackYear = '2026'): string | null {
+  const clean = stripAccents(line.toLowerCase())
+    .replace(/[|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const match = clean.match(
+    /\b(\d{1,2})\s+(janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b/
+  );
+  if (!match) return null;
+
+  const day = match[1].padStart(2, '0');
+  const month = MONTH_MAP[match[2]];
+  if (!month) return null;
+
+  return `${fallbackYear}-${month}-${day}`;
+}
+
+function cleanRbcLine(text: string): string {
+  return text
+    .replace(/\brbpda[a-z0-9_ -]+/gi, ' ')
+    .replace(/\bbanque royale du canada\b/gi, ' ')
+    .replace(/\bc\.?p\.?\s*6011\s*station\s*a\b/gi, ' ')
+    .replace(/\bmontreal\s*qc\s*h3c\s*3b8\b/gi, ' ')
+    .replace(/\breleve de votre compte(?:\s+forfait bancaire personnel rbc)?\b/gi, ' ')
+    .replace(/\bforfait bancaire personnel rbc\b/gi, ' ')
+    .replace(/\bdu\s+\d{1,2}\s+[a-z]+\s+\d{4}\s+au\s+\d{1,2}\s+[a-z]+\s+\d{4}\b/gi, ' ')
+    .replace(/\b\d+\s+de\s+\d+\b/gi, ' ')
+    // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192) pour ne pas le coller au montant suivant
+    .replace(/([a-zA-Zéèêàùç])-(\d{3,6})\b/g, '$1 -$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isIgnoredLine(line: string): boolean {
+  const norm = stripAccents(line.toLowerCase()).trim();
+  if (!norm) return true;
   if (
-    lower.includes('iga') ||
-    lower.includes('maxi') ||
-    lower.includes('metro') ||
-    lower.includes('wal-mart') ||
-    lower.includes('walmart') ||
-    lower.includes('costco') ||
-    lower.includes('épicerie') ||
-    lower.includes('epicerie') ||
-    lower.includes('dollarama')
+    norm.includes("solde d'ouverture") ||
+    norm.includes('solde de cloture') ||
+    norm.includes('total des depots') ||
+    norm.includes('total des retraits') ||
+    norm.includes('details de l') ||
+    norm.includes('renseignements importants') ||
+    norm.includes('proteger votre nip') ||
+    norm.includes('cyberfraude') ||
+    norm.includes("numero d'inscription tps") ||
+    norm.startsWith('date ')
   ) {
+    return true;
+  }
+  return false;
+}
+
+const DECIMAL_AMOUNT_REGEX = /(?<![\d#-])\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d)/g;
+
+function extractDecimalAmounts(text: string): number[] {
+  const matches = text.match(DECIMAL_AMOUNT_REGEX);
+  if (!matches) return [];
+
+  const values: number[] = [];
+  for (const m of matches) {
+    const num = Number.parseFloat(m.replace(/[\s\u00a0]/g, '').replace(',', '.'));
+    if (Number.isFinite(num) && num < 250000) {
+      values.push(num);
+    }
+  }
+  return values;
+}
+
+function guessDefaultCategory(description: string, amount: number): string {
+  const d = stripAccents(description.toUpperCase());
+  if (amount > 0) return 'Dépôts / Revenus';
+  if (d.includes('IGA') || d.includes('EPICERIE') || d.includes('METRO') || d.includes('MAXI')) {
     return 'Épicerie';
   }
-
-  if (
-    lower.includes('restaurant') ||
-    lower.includes('resto') ||
-    lower.includes('mcdonald') ||
-    lower.includes('tim hortons') ||
-    lower.includes('café') ||
-    lower.includes('cafe')
-  ) {
-    return 'Restaurants';
-  }
-
-  if (
-    lower.includes('pharmacie') ||
-    lower.includes('jean coutu') ||
-    lower.includes('familiprix') ||
-    lower.includes('proxim') ||
-    lower.includes('santé') ||
-    lower.includes('sante')
-  ) {
-    return 'Pharmacie / Santé';
-  }
-
-  if (
-    lower.includes('essence') ||
-    lower.includes('petro-canada') ||
-    lower.includes('ultramar') ||
-    lower.includes('shell') ||
-    lower.includes('esso')
-  ) {
-    return 'Essence';
-  }
-
-  if (
-    lower.includes('garage') ||
-    lower.includes('canadian tire') ||
-    lower.includes('nissan') ||
-    lower.includes('caa') ||
-    lower.includes('stationnement') ||
-    lower.includes('parc indigo')
-  ) {
-    return 'Garage';
-  }
-
-  if (
-    lower.includes('hydro-québec') ||
-    lower.includes('hydro-quebec') ||
-    lower.includes('loyer') ||
-    lower.includes('hypothèque') ||
-    lower.includes('hypotheque') ||
-    lower.includes('logement')
-  ) {
-    return 'Logement';
-  }
-
-  if (lower.includes('internet') || lower.includes('cogeco') || lower.includes('videotron') || lower.includes('vidéotron')) {
-    return 'Internet';
-  }
-
-  if (lower.includes('fizz') || lower.includes('bell') || lower.includes('telus') || lower.includes('rogers') || lower.includes('cellulaire')) {
-    return 'Cellulaire';
-  }
-
-  if (lower.includes('réno') || lower.includes('reno') || lower.includes('canac') || lower.includes('home depot') || lower.includes('rona')) {
-    return 'Rénovations';
-  }
-
-  if (lower.includes('intérêt') || lower.includes('interet')) {
-    return 'Intérêts';
-  }
-
-  if (lower.includes('netflix') || lower.includes('spotify') || lower.includes('prime') || lower.includes('abonnement')) {
-    return 'Abonnements';
-  }
-
-  if (lower.includes('loisir') || lower.includes('cinéma') || lower.includes('cinema')) {
-    return 'Loisirs';
-  }
-
+  if (d.includes('HYDRO QUEBEC')) return 'Logement';
+  if (d.includes('COGEGO')) return 'Internet';
+  if (d.includes('FRAIS MENSUELS')) return 'Abonnements';
   return 'À vérifier';
 }
 
-export function parseRbcTransactions(lines: ExtractedLine[]): Transaction[] {
+export function parseRbcTransactions(
+  lines: PdfLineItem[],
+  batchId?: string,
+  fileName?: string
+): Transaction[] {
   const results: Transaction[] = [];
+  let currentDate = '2026-06-15';
+  let pendingDescriptions: string[] = [];
 
-  for (let i = 0; i < lines.length; i++) {
-    const text = lines[i].text.trim();
-    if (!text) continue;
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawText = cleanRbcLine((lines[i]?.text ?? '').replace(/\s+/g, ' ').trim());
+    if (!rawText) continue;
 
-    const dateMatch = text.match(RBC_DATE_REGEX);
-    if (!dateMatch) continue;
+    const lowerNoAccent = stripAccents(rawText.toLowerCase());
+    if (lowerNoAccent.includes('renseignements importants sur votre compte')) {
+      break;
+    }
 
-    const dateLabel = dateMatch[0].trim();
-    const rest = text.slice(dateMatch[0].length).trim();
+    if (isIgnoredLine(rawText)) {
+      continue;
+    }
 
-    const amountMatch = rest.match(RBC_AMOUNT_REGEX);
-    if (!amountMatch) continue;
+    const detectedDate = parseFrenchDayMonth(rawText);
+    if (detectedDate) {
+      currentDate = detectedDate;
+    }
 
-    const parsedAmount = parseRbcAmount(amountMatch[1]);
-    if (Number.isNaN(parsedAmount)) continue;
+    const amounts = extractDecimalAmounts(rawText);
+    const textNoAmounts = rawText
+      .replace(DECIMAL_AMOUNT_REGEX, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-    const description = rest.slice(0, amountMatch.index).replace(/\s+/g, ' ').trim();
-    if (!description) continue;
+    if (amounts.length === 0) {
+      if (textNoAmounts && !isIgnoredLine(textNoAmounts)) {
+        pendingDescriptions.push(textNoAmounts);
+      }
+      continue;
+    }
 
-    const id = `rbc-${lines[i].page}-${i}-${dateLabel}-${description}-${parsedAmount.toFixed(2)}`
-      .toLowerCase()
-      .replace(/\s+/g, '-');
+    const fullDesc = [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim();
+    pendingDescriptions = [];
+    if (!fullDesc) continue;
+
+    const descLower = stripAccents(fullDesc.toLowerCase());
+    const txAmount = amounts[0];
+    const isDeposit =
+      descLower.includes('depot') ||
+      descLower.includes('remb') ||
+      descLower.includes('virement par banque en direct') ||
+      descLower.includes('paie');
+
+    const signedAmount = isDeposit ? Math.abs(txAmount) : -Math.abs(txAmount);
 
     results.push({
-      id,
-      dateLabel,
-      description,
-      amount: parsedAmount,
-      category: classifyRbcTransaction(description, parsedAmount),
+      id: `${batchId ?? 'rbc'}-${currentDate}-${i}-${Math.abs(signedAmount).toFixed(2)}`,
+      date: currentDate,
+      description: fullDesc,
+      merchantKey: normalizeMerchantKey(fullDesc),
+      amount: signedAmount,
+      category: guessDefaultCategory(fullDesc, signedAmount),
+      sourceBatchId: batchId,
+      sourceFileName: fileName,
     });
   }
 
