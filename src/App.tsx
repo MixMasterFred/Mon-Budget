@@ -424,8 +424,7 @@ export default function App() {
         return false;
       }
       if (q) {
-        const formattedDate = formatTxDate(t).toLowerCase();
-        const hay = `${t.description} ${t.category} ${t.date ?? ''} ${formattedDate}`.toLowerCase();
+        const hay = t.description.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
