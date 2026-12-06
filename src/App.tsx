@@ -275,8 +275,26 @@ export default function App() {
     return uniqueCategories.map((category) => {      const activeMonths = new Set(
         transactions
           .filter((tx) => tx.amount < 0 && (tx.category || 'Autres') === category)
-          .map((tx) => (tx.date || '').slice(0, 7))
-          .filter((m) => /^\d{4}-\d{2}$/.test(m))
+          .map((tx) => {
+            const raw = String(tx.date ?? '').trim();
+            const iso = /^(\d{4})-(\d{2})/.exec(raw);
+            if (iso) return `${iso[1]}-${iso[2]}`;
+            const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+            if (slash) {
+              const a = Number.parseInt(slash[1], 10);
+              const b = Number.parseInt(slash[2], 10);
+              const month = a > 12 ? b : a;
+              return `${slash[3]}-${String(month).padStart(2, '0')}`;
+            }
+            const lower = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const frMonths = ['janv','fevr','mars','avr','mai','juin','juil','aout','sept','oct','nov','dec'];
+            const yr = /\b(20\d{2})\b/.exec(lower);
+            const mIdx = frMonths.findIndex((m) => lower.includes(m));
+            if (mIdx >= 0) return `${yr ? yr[1] : 'period'}-${String(mIdx + 1).padStart(2, '0')}`;
+            const periodLabel = extractPeriodLabel(tx);
+            return periodLabel ? `period:${periodLabel}` : '';
+          })
+          .filter(Boolean)
       );
       const monthCount = Math.max(1, activeMonths.size);
 
