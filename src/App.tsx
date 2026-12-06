@@ -32,6 +32,13 @@ const MONTHS_FR = [
   'déc.',
 ];
 
+function formatCad(n: number, signed = false): string {
+  const abs = Math.abs(n).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const isNeg = Object.is(Math.sign(n), -1);
+  if (isNeg) return '-' + abs + ' $';
+  if (signed && Math.sign(n) === 1) return '+' + abs + ' $';
+  return abs + ' $';
+}
 function formatTxDate(tx: Transaction): string {
   const raw = (tx.date ?? '').trim();
   if (!raw) return '—';
@@ -90,6 +97,7 @@ function formatMonthLabel(monthKey: string): string {
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const toggleAllSections = (collapse: boolean) => setCollapsedSections({ summary: collapse, merchants: collapse, statements: collapse, transactions: collapse });
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const toggleMonth = (m: string) => setCollapsedMonths((prev) => ({ ...prev, [m]: !prev[m] }));
   const toggleSection = (key: string) => setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -409,7 +417,13 @@ export default function App() {
         fontFamily: 'system-ui, sans-serif',
       }}
     >
-      <h1>Budget PDF Local</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+  <h1 style={{ margin: 0 }}>Budget PDF Local</h1>
+  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+    <button type="button" onClick={() => toggleAllSections(true)} style={{ padding: '0.3rem 0.65rem', cursor: 'pointer', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}>Tout réduire</button>
+    <button type="button" onClick={() => toggleAllSections(false)} style={{ padding: '0.3rem 0.65rem', cursor: 'pointer', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}>Tout développer</button>
+  </div>
+</div>
       <p>{status}</p>
 
       <div
@@ -452,28 +466,28 @@ export default function App() {
           flexWrap: 'wrap',
         }}
       >
-        <span style={{ color: '#b91c1c' }}>Dépenses : {totalExpenses.toFixed(2)} $</span>
+        <span style={{ color: '#b91c1c' }}>Dépenses : {formatCad(totalExpenses)}</span>
         <span style={{ color: '#15803d' }}>
-          Dépôts / Paiements : {totalDeposits.toFixed(2)} $
+          Dépôts / Paiements : {formatCad(totalDeposits)}
         </span>
-        <span>Solde net : {(totalDeposits - totalExpenses).toFixed(2)} $</span>
+        <span>Solde net : {formatCad(totalDeposits - totalExpenses, true)}</span>
       </div>
 
-      <section style={{ marginBottom: '2.5rem' }}>
+      <section style={{ marginBottom: '1.5rem' }}>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1rem', background: '#fff' }}>
           <button type="button" aria-expanded={!collapsedSections.summary} onClick={() => toggleSection('summary')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.summary ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé du budget et répartition par catégorie</h2>
           
         </div>
         {!collapsedSections.summary && (
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
+            <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
               <th style={{ padding: '0.5rem' }}>Catégorie</th>
-              <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépensé</th>
-              <th style={{ padding: '0.5rem', textAlign: 'right' }}>% des dépenses</th>
-              <th style={{ padding: '0.5rem', textAlign: 'right' }}>Budget mensuel ($)</th>
-              <th style={{ padding: '0.5rem', textAlign: 'right' }}>Écart</th>
+              <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Dépensé</th>
+              <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>% des dépenses</th>
+              <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Budget mensuel ($)</th>
+              <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Écart</th>
               <th style={{ padding: '0.5rem', width: 180 }}>Progression budget</th>
             </tr>
           </thead>
@@ -481,10 +495,10 @@ export default function App() {
             {summaryByCategory.map((row) => {
               const isOver = row.monthlyLimit > 0 && row.spent > row.monthlyLimit;
               return (
-                <tr key={row.category} style={{ borderBottom: '1px solid #eee' }}>
+                <tr key={row.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '0.5rem', fontWeight: 500 }}>{row.category}</td>
-                  <td style={{ padding: '0.5rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {row.spent.toFixed(2)} $
+                  <td style={{ padding: '0.5rem', textAlign: 'right', whiteSpace: 'nowrap' , fontVariantNumeric: 'tabular-nums'}}>
+                    {formatCad(row.spent)}
                   </td>
                   <td
                     style={{
@@ -492,18 +506,18 @@ export default function App() {
                       textAlign: 'right',
                       color: '#4b5563',
                       whiteSpace: 'nowrap',
-                    }}
+                     fontVariantNumeric: 'tabular-nums'}}
                   >
                     {row.shareOfExpenses.toFixed(1)} %
                   </td>
-                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>
                     <input
                       type="number"
                       min={0}
                       step={10}
                       value={row.monthlyLimit}
                       onChange={(e) => handleBudgetChange(row.category, e.target.value)}
-                      style={{ width: 90, textAlign: 'right', padding: '0.2rem 0.4rem' }}
+                      style={{ width: 90, textAlign: 'right', padding: '0.2rem 0.4rem' , fontVariantNumeric: 'tabular-nums'}}
                     />
                   </td>
                   <td
@@ -513,10 +527,10 @@ export default function App() {
                       color: isOver ? '#b91c1c' : '#15803d',
                       fontWeight: 600,
                       whiteSpace: 'nowrap',
-                    }}
+                     fontVariantNumeric: 'tabular-nums'}}
                   >
                     {row.monthlyLimit > 0
-                      ? `${row.remaining >= 0 ? '+' : ''}${row.remaining.toFixed(2)} $`
+                      ? `${formatCad(row.remaining, true)}`
                       : '—'}
                   </td>
                   <td style={{ padding: '0.5rem' }}>
@@ -559,20 +573,20 @@ export default function App() {
           }}
         >
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.merchants} onClick={() => toggleSection('merchants')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.merchants ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Top des marchands / descriptions</h2></div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap", marginBottom: "0.75rem", paddingBottom: "0.4rem", borderBottom: "1px solid #e2e8f0", border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1rem', background: '#fff' }}><button type="button" aria-expanded={!collapsedSections.merchants} onClick={() => toggleSection('merchants')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.merchants ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0, fontSize: "1.15rem" }}>Top des marchands / descriptions</h2></div>
             {!collapsedSections.merchants && (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
+                <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
                   <th style={{ padding: '0.5rem' }}>Description</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Nb</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Total</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Part</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Nb</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Total</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Part</th>
                 </tr>
               </thead>
               <tbody>
                 {topMerchants.map((m) => (
-                  <tr key={m.description} style={{ borderBottom: '1px solid #eee' }}>
+                  <tr key={m.description} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={{ padding: '0.5rem' }}>
                       <button
                         type="button"
@@ -587,21 +601,21 @@ export default function App() {
                           cursor: 'pointer',
                           textAlign: 'left',
                           fontSize: 'inherit',
-                        }}
+                         fontVariantNumeric: 'tabular-nums'}}
                       >
                         {m.description}
                       </button>
                     </td>
-                    <td style={{ padding: '0.5rem', textAlign: 'right' }}>{m.count}</td>
+                    <td style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>{m.count}</td>
                     <td
                       style={{
                         padding: '0.5rem',
                         textAlign: 'right',
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
-                      }}
+                       fontVariantNumeric: 'tabular-nums'}}
                     >
-                      {m.totalSpent.toFixed(2)} $
+                      {formatCad(m.totalSpent)}
                     </td>
                     <td
                       style={{
@@ -609,7 +623,7 @@ export default function App() {
                         textAlign: 'right',
                         color: '#4b5563',
                         whiteSpace: 'nowrap',
-                      }}
+                       fontVariantNumeric: 'tabular-nums'}}
                     >
                       {m.shareOfExpenses.toFixed(1)} %
                     </td>
@@ -621,20 +635,20 @@ export default function App() {
           </div>
 
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.statements} onClick={() => toggleSection('statements')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.statements ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Résumé par relevé / période</h2></div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap", marginBottom: "0.75rem", paddingBottom: "0.4rem", borderBottom: "1px solid #e2e8f0", border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1rem', background: '#fff' }}><button type="button" aria-expanded={!collapsedSections.statements} onClick={() => toggleSection('statements')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.statements ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0, fontSize: "1.15rem" }}>Résumé par relevé / période</h2></div>
             {!collapsedSections.statements && (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}>
+                <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
                   <th style={{ padding: '0.5rem' }}>Relevé / Période</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Op.</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépenses</th>
-                  <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dépôts</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Op.</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Dépenses</th>
+                  <th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Dépôts</th>
                 </tr>
               </thead>
               <tbody>
                 {summaryByPeriod.map((p) => (
-                  <tr key={p.period} style={{ borderBottom: '1px solid #eee' }}>
+                  <tr key={p.period} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td
                       style={{
                         padding: '0.5rem',
@@ -645,16 +659,16 @@ export default function App() {
                     >
                       {p.period}
                     </td>
-                    <td style={{ padding: '0.5rem', textAlign: 'right' }}>{p.count}</td>
+                    <td style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>{p.count}</td>
                     <td
                       style={{
                         padding: '0.5rem',
                         textAlign: 'right',
                         color: '#b91c1c',
                         whiteSpace: 'nowrap',
-                      }}
+                       fontVariantNumeric: 'tabular-nums'}}
                     >
-                      {p.expenses.toFixed(2)} $
+                      {formatCad(p.expenses)}
                     </td>
                     <td
                       style={{
@@ -662,9 +676,9 @@ export default function App() {
                         textAlign: 'right',
                         color: '#15803d',
                         whiteSpace: 'nowrap',
-                      }}
+                       fontVariantNumeric: 'tabular-nums'}}
                     >
-                      {p.deposits.toFixed(2)} $
+                      {formatCad(p.deposits)}
                     </td>
                   </tr>
                 ))}
@@ -676,7 +690,7 @@ export default function App() {
       )}
 
       {transactions.length > 0 && (
-        <section>
+        <section style={{ marginBottom: '1.5rem' }}>
           <div
             style={{
               display: 'flex',
@@ -687,7 +701,7 @@ export default function App() {
               marginBottom: '0.75rem',
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><button type="button" aria-expanded={!collapsedSections.transactions} onClick={() => toggleSection('transactions')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.transactions ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0 }}>Transactions ({visibleTransactions.length})</h2></div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap", marginBottom: "0.75rem", paddingBottom: "0.4rem", borderBottom: "1px solid #e2e8f0", border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1rem', background: '#fff' }}><button type="button" aria-expanded={!collapsedSections.transactions} onClick={() => toggleSection('transactions')} style={{ padding: "0.25rem 0.6rem", cursor: "pointer" }}>{collapsedSections.transactions ? "▸ Développer" : "▾ Réduire"}</button><h2 style={{ margin: 0, fontSize: "1.15rem" }}>Transactions ({visibleTransactions.length})</h2></div>
 
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
@@ -784,9 +798,9 @@ return (
 <div>
 <div style={{ display: 'flex', gap: '1.25rem', padding: '0.5rem 0.75rem', background: '#eef2ff', borderRadius: '4px', marginBottom: '0.65rem', flexWrap: 'wrap', fontWeight: 600 }}>
 <span>Transactions : {visibleTransactions.length}</span>
-<span style={{ color: '#15803d' }}>Crédits : +{totalCred.toFixed(2)} $</span>
-<span style={{ color: '#b91c1c' }}>Débits : {totalDeb.toFixed(2)} $</span>
-<span style={{ marginLeft: 'auto', color: totalNet < 0 ? '#b91c1c' : '#15803d' }}>Solde net : {totalNet.toFixed(2)} $</span>
+<span style={{ marginLeft: 'auto', color: '#15803d', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Crédits : {formatCad(totalCred, true)}</span>
+<span style={{ color: '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Débits : {formatCad(totalDeb)}</span>
+<span style={{ color: totalNet < 0 ? '#b91c1c' : '#15803d', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>Solde net : {formatCad(totalNet, true)}</span>
 </div>
 <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
 <button type="button" onClick={() => setCollapsedMonths(Object.fromEntries(keys.map((k) => [k, true])))} style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}>Tout réduire (mois)</button>
@@ -803,19 +817,19 @@ return (
 <button type="button" aria-expanded={!isCol} onClick={() => toggleMonth(monthKey)} style={{ padding: '0.2rem 0.55rem', cursor: 'pointer' }}>{isCol ? '▸ Développer' : '▾ Réduire'}</button>
 <strong>{formatMonthLabel(monthKey)}</strong>
 <span>({monthTxs.length})</span>
-<span style={{ marginLeft: 'auto', color: '#15803d', fontWeight: 500 }}>Crédits : +{cred.toFixed(2)} $</span>
-<span style={{ color: '#b91c1c', fontWeight: 500 }}>Débits : {deb.toFixed(2)} $</span>
-<span style={{ fontWeight: 600, color: tot < 0 ? '#b91c1c' : '#15803d' }}>Net : {tot.toFixed(2)} $</span>
+<span style={{ marginLeft: 'auto', color: '#15803d', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Crédits : {formatCad(cred, true)}</span>
+<span style={{ color: '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Débits : {formatCad(deb)}</span>
+<span style={{ fontWeight: 700, color: tot < 0 ? '#b91c1c' : '#15803d', fontVariantNumeric: 'tabular-nums' }}>Net : {formatCad(tot, true)}</span>
 </div>
 {!isCol && (
 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-<thead><tr style={{ borderBottom: '2px solid #ccc', textAlign: 'left' }}><th style={{ padding: '0.5rem' }}>Date</th><th style={{ padding: '0.5rem' }}>Description</th><th style={{ padding: '0.5rem', textAlign: 'right' }}>Montant</th><th style={{ padding: '0.5rem' }}>Catégorie</th></tr></thead>
+<thead><tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}><th style={{ padding: '0.5rem' }}>Date</th><th style={{ padding: '0.5rem' }}>Description</th><th style={{ padding: '0.5rem', textAlign: 'right' , fontVariantNumeric: 'tabular-nums'}}>Montant</th><th style={{ padding: '0.5rem' }}>Catégorie</th></tr></thead>
 <tbody>
 {monthTxs.map((tx) => (
-<tr key={tx.id} style={{ borderBottom: '1px solid #eee' }}>
+<tr key={tx.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
 <td style={{ padding: '0.5rem', whiteSpace: 'nowrap' }}>{formatTxDate(tx)}</td>
 <td style={{ padding: '0.5rem' }}>{tx.description}</td>
-<td style={{ padding: '0.5rem', textAlign: 'right', color: tx.amount < 0 ? '#b91c1c' : '#15803d', fontWeight: 600, whiteSpace: 'nowrap' }}>{tx.amount.toFixed(2)} $</td>
+<td style={{ padding: '0.5rem', textAlign: 'right', color: tx.amount < 0 ? '#b91c1c' : '#15803d', fontWeight: 600, whiteSpace: 'nowrap' , fontVariantNumeric: 'tabular-nums'}}>{formatCad(tx.amount, true)}</td>
 <td style={{ padding: '0.5rem' }}><select value={tx.category} onChange={(e) => handleCategoryChange(tx.id, e.target.value)}>{CATEGORIES.map((cat) => (<option key={cat} value={cat}>{cat}</option>))}</select></td>
 </tr>
 ))}
