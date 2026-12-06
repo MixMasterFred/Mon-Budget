@@ -13,6 +13,7 @@ export interface CategoryRule {
 export const OFFICIAL_CATEGORIES = [
   'À vérifier',
   'Épicerie',
+  'Assurances',
   'Restaurants',
   'Pharmacie / Santé',
   'Dépôts / Revenus',
