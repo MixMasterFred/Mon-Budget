@@ -223,4 +223,97 @@ export function parseCibcCreditCard(lines: ExtractedLine[]): Transaction[] {
     }
 
     // Changement de section
-    if (/^Vos paiements$/i.test(text))
+    if (/^Vos paiements$/i.test(text)) {
+      section = 'payments';
+      continue;
+    }
+    if (/^Vos intérêts$/i.test(text)) {
+      section = 'interest';
+      continue;
+    }
+    if (/^Vos nouveaux frais et crédits/i.test(text)) {
+      section = 'charges';
+      continue;
+    }
+
+    // Fin des tableaux d'opérations de la page courante
+    if (
+      /^Total des paiements/i.test(text) ||
+      /^Total des intérêts pour la période/i.test(text) ||
+      /^Total pour\s+/i.test(text) ||
+      /^Rapport de dépenses IntelliCrédit/i.test(text) ||
+      /^Votre centre de message/i.test(text) ||
+      /^Renseignements sur votre compte/i.test(text)
+    ) {
+      section = 'none';
+      continue;
+    }
+
+    // Ignore les lignes de continuation de catégorie ou métadonnées
+    if (
+      section === 'none' ||
+      /^ménage$/i.test(text) ||
+      /^financiers$/i.test(text) ||
+      /^Page \d+ de \d+$/i.test(text) ||
+      /^No de carte\s+/i.test(text) ||
+      /^Date\s+Date$/i.test(text) ||
+      /^de l’opér\./i.test(text) ||
+      /^\*[^*]+\*$/.test(text) ||
+      /^[.\-_=]{3,}$/.test(text)
+    ) {
+      continue;
+    }
+
+    const dateMatch = text.match(DATE_PAIR_REGEX);
+    if (!dateMatch) continue;
+
+    const [, txDate, , restAfterDates] = dateMatch;
+    const amountMatch = restAfterDates.match(AMOUNT_AT_END_REGEX);
+    if (!amountMatch) continue;
+
+    const rawAmountStr = amountMatch[1];
+    const parsedAbsAmount = parseFrAmount(rawAmountStr);
+    if (Number.isNaN(parsedAbsAmount)) continue;
+
+    let beforeAmount = restAfterDates.slice(0, amountMatch.index).trim();
+
+    // Si la ligne suivante est une suite de description (pas une nouvelle date ni une catégorie)
+    const nextLine = lines[i + 1]?.text.trim() ?? '';
+    if (
+      nextLine &&
+      !DATE_PAIR_REGEX.test(nextLine) &&
+      !/^(ménage|financiers|Total |Page \d+|No de carte)/i.test(nextLine) &&
+      !/^[.\-_=]{3,}$/.test(nextLine) &&
+      nextLine.length <= 35 &&
+      !/\d+[.,]\d{2}\s*\$?$/.test(nextLine)
+    ) {
+      beforeAmount = `${beforeAmount} ${nextLine}`.trim();
+    }
+
+    const description = cleanDescription(beforeAmount);
+    if (!description) continue;
+
+    const isPayment = section === 'payments';
+    const hasExplicitMinus = /^-/.test(rawAmountStr.trim());
+    // Paiement ou crédit explicite (-) = positif (+), achat / frais / intérêt = négatif (-)
+    const signedAmount =
+      isPayment || hasExplicitMinus
+        ? Math.abs(parsedAbsAmount)
+        : -Math.abs(parsedAbsAmount);
+
+    const id = `cibc-${periodSuffix}-${lines[i].page}-${i}-${txDate}-${description}-${signedAmount.toFixed(2)}`
+      .toLowerCase()
+      .replace(/\s+/g, '-');
+
+    results.push({
+      id,
+      date: toIsoDate(txDate, statementYear),
+      description,
+      merchantKey: buildMerchantKey(description),
+      amount: signedAmount,
+      category: mapCibcCategory(text, description, isPayment),
+    });
+  }
+
+  return results;
+}
