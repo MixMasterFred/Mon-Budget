@@ -9,6 +9,7 @@ import {
   loadBudgets,
   loadCategoryRules,
   loadSavedTransactions,
+  OFFICIAL_CATEGORIES,
   saveBudgetLimit,
   saveCategoryRule,
   saveTransactions,
@@ -16,22 +17,7 @@ import {
   type CategoryBudget,
 } from './utils/db';
 
-const CATEGORIES = [
-  'À vérifier',
-  'Épicerie',
-  'Restaurants',
-  'Pharmacie / Santé',
-  'Dépôts / Revenus',
-  'Logement',
-  'Essence',
-  'Garage',
-  'Loisirs',
-  'Internet',
-  'Cellulaire',
-  'Rénovations',
-  'Intérêts',
-  'Abonnements',
-];
+const CATEGORIES = [...OFFICIAL_CATEGORIES];
 
 const MONTHS_FR = [
   'janv.',
@@ -295,7 +281,7 @@ export default function App() {
       ...budgets.filter((b) => b.category !== 'Dépôts / Revenus').map((b) => b.category),
       ...CATEGORIES.filter((c) => c !== 'Dépôts / Revenus' && !knownCategories.has(c)),
       ...Array.from(spentMap.keys()).filter(
-        (c) => c !== 'Dépôts / Revenus' && !knownCategories.has(c) && !CATEGORIES.includes(c)
+        (c) => c !== 'Dépôts / Revenus' && !knownCategories.has(c) && !CATEGORIES.includes(c as (typeof CATEGORIES)[number])
       ),
     ];
 
