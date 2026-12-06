@@ -240,7 +240,7 @@ export async function saveBudgetLimit(
     store.put({ category: cleanCategory, monthlyLimit } satisfies CategoryBudget);
 
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(request.error);
+    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -249,10 +249,10 @@ export async function loadCategoryRules(): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RULES_STORE, 'readwrite');
     const store = tx.objectStore(RULES_STORE);
-    const request = store.getAll();
+    const rulesReq = store.getAll();
 
-    request.onsuccess = () => {
-      const rules = (request.result as CategoryRule[]) ?? [];
+    rulesReq.onsuccess = () => {
+      const rules = (rulesReq.result as CategoryRule[]) ?? [];
       const dict: Record<string, string> = {};
       for (const rule of rules) {
         if (rule.merchantKey && rule.category) {
@@ -266,7 +266,8 @@ export async function loadCategoryRules(): Promise<Record<string, string>> {
       resolve(dict);
     };
 
-    request.onerror = () => reject(request.error);
+    rulesReq.onerror = () => reject(rulesReq.error);
+    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -282,9 +283,13 @@ export async function saveCategoryRule(
   return new Promise((resolve, reject) => {
     const tx = db.transaction(RULES_STORE, 'readwrite');
     const store = tx.objectStore(RULES_STORE);
-    store.put({ merchantKey: cleanKey, category: cleanCategory } satisfies CategoryRule);
+    const saveReq = store.put({
+      merchantKey: cleanKey,
+      category: cleanCategory,
+    } satisfies CategoryRule);
 
+    saveReq.onerror = () => reject(saveReq.error);
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(request.error);
+    tx.onerror = () => reject(tx.error);
   });
 }
