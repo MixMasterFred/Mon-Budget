@@ -339,19 +339,20 @@ export default function App() {
     });
   }, [transactions, budgets, totalExpenses]);
 
-    const isCreditCardPayment = (tx: { description?: string; category?: string }) => {
-    const desc = (tx.description || '').toLowerCase();
-    const cat = (tx.category || '').toLowerCase();
-    if (cat.includes('paiement crédit') || cat.includes('paiement credit') || cat.includes('transfert')) {
-      return true;
-    }
-    return /paiement\s*(de\s*)?(carte|cr[eé]dit|visa|mastercard|amex)|credit\s*card\s*payment|payment\s*to\s*card/i.test(
-      desc
-    );
+      const isCreditPaymentCategory = (category?: string) => {
+    const normalized = (category || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return normalized === 'paiement credit' || normalized === 'paiement carte credit';
   };
 
+  const isExcludedTransfer = (tx: { description?: string; category?: string }) =>
+    isCreditPaymentCategory(tx.category);
+
   const activeTransactions = useMemo(
-    () => transactions.filter((tx) => !isCreditCardPayment(tx)),
+    () => transactions.filter((tx) => !isExcludedTransfer(tx)),
     [transactions]
   );
 
@@ -872,6 +873,7 @@ export default function App() {
             'Loisirs',
             'Santé',
             'Abonnements',
+            'Paiement crédit',
           ])
         ).filter(Boolean);
 
