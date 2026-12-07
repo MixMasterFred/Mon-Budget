@@ -39,6 +39,7 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
 };
 
 export function migrateCategoryName(category: string): string {
+  if (category && String(category).trim().toLowerCase() === 'loisir') return 'Dépenses personnelle';
   const mapped = LEGACY_CATEGORY_MAP[category] ?? category;
   return (OFFICIAL_CATEGORIES as readonly string[]).includes(mapped) ? mapped : 'À vérifier';
 }
