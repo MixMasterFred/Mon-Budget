@@ -1391,8 +1391,19 @@ export default function App() {
                 background: '#fff',
               }}
             >
-              <h2 style={{ margin: '0 0 0.85rem' }}>Dépenses récurrentes et anomalies</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: collapsedSections.recurringAnomalies ? 0 : '0.85rem' }}>
+                <button
+                  type="button"
+                  aria-expanded={!collapsedSections.recurringAnomalies}
+                  onClick={() => toggleSection('recurringAnomalies')}
+                  style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}
+                >
+                  {collapsedSections.recurringAnomalies ? '▸ Développer' : '▾ Réduire'}
+                </button>
+                <h2 style={{ margin: 0 }}>Dépenses récurrentes et anomalies</h2>
+              </div>
 
+              {!collapsedSections.recurringAnomalies && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
                 <div>
                   <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.98rem', color: '#0f172a' }}>
@@ -1473,6 +1484,7 @@ export default function App() {
                   )}
                 </div>
               </div>
+              )}
             </div>
           </section>
         );
