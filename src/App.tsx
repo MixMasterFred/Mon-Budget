@@ -536,7 +536,118 @@ export default function App() {
         }}
       >
         <input type="file" accept="application/pdf" multiple onChange={handleFileChange} />
-        {transactions.length > 0 && (
+        {categoryEvolution.months.length > 0 && (() => {
+        const latestMonth = categoryEvolution.months[categoryEvolution.months.length - 1];
+        const parts = latestMonth.split('-').map(Number);
+        const year = parts[0] || new Date().getFullYear();
+        const monthIndex = (parts[1] || 1) - 1;
+        const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+        const now = new Date();
+        const isCurrentCalendarMonth = now.getFullYear() === year && now.getMonth() === monthIndex;
+        const elapsedDays = isCurrentCalendarMonth
+          ? Math.max(1, Math.min(daysInMonth, now.getDate()))
+          : daysInMonth;
+        const factor = daysInMonth / elapsedDays;
+
+        const latestIdx = categoryEvolution.months.length - 1;
+        const currentMonthTotal = categoryEvolution.rows.reduce(
+          (sum, r) => sum + (r.values[latestIdx] ?? 0),
+          0
+        );
+        const projectedTotal = currentMonthTotal * factor;
+
+        const trackedRows = categoryEvolution.rows
+          .filter((r) => r.monthlyLimit > 0)
+          .map((r) => {
+            const spent = r.values[latestIdx] ?? 0;
+            const projected = spent * factor;
+            const ratio = spent / r.monthlyLimit;
+            const remaining = r.monthlyLimit - spent;
+            return {
+              category: r.category,
+              spent,
+              projected,
+              limit: r.monthlyLimit,
+              ratio,
+              remaining,
+            };
+          });
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginBottom: '0.75rem',
+                }}
+              >
+                <h2 style={{ margin: 0 }}>Projection de fin de mois et enveloppes ({formatMonthLabel(latestMonth)})</h2>
+                <span style={{ fontSize: '0.9rem', color: '#475569' }}>
+                  Rythme : <strong>{formatCad(currentMonthTotal / elapsedDays)} / j</strong> · Projection estimée :{' '}
+                  <strong style={{ color: '#0f172a' }}>{formatCad(projectedTotal)}</strong>
+                </span>
+              </div>
+
+              {trackedRows.length === 0 ? (
+                <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>
+                  Définissez des limites budgétaires mensuelles sur vos catégories pour suivre vos enveloppes et alertes.
+                </p>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.75rem' }}>
+                  {trackedRows.map((item) => {
+                    const isOver = item.spent > item.limit;
+                    const isNear = !isOver && item.ratio >= 0.8;
+                    const accent = isOver ? '#dc2626' : isNear ? '#d97706' : '#16a34a';
+                    const statusLabel = isOver
+                      ? `Dépassé de ${formatCad(Math.abs(item.remaining))}`
+                      : isNear
+                        ? `Alerte ≥ 80 % · Reste ${formatCad(item.remaining)}`
+                        : `Reste ${formatCad(item.remaining)}`;
+
+                    return (
+                      <div
+                        key={item.category}
+                        style={{
+                          border: '1px solid #e2e8f0',
+                          borderLeft: `4px solid ${accent}`,
+                          borderRadius: '8px',
+                          padding: '0.65rem 0.75rem',
+                          background: '#f8fafc',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '0.92rem' }}>
+                          <span>{item.category}</span>
+                          <span style={{ color: accent }}>{Math.round(item.ratio * 100)} %</span>
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '0.25rem' }}>
+                          {formatCad(item.spent)} / {formatCad(item.limit)} · Proj. {formatCad(item.projected)}
+                        </div>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: accent, marginTop: '0.25rem' }}>
+                          {statusLabel}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {transactions.length > 0 && (
           <>
             <button
               type="button"
