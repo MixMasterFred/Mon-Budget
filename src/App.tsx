@@ -392,6 +392,17 @@ export default function App() {
   const [chartMode, setChartMode] = useState<'bars' | 'line'>('bars');
   const [compareMonthA, setCompareMonthA] = useState<string>('');
   const [compareMonthB, setCompareMonthB] = useState<string>('');
+  const [autoRules, setAutoRules] = useState<Array<{ id: string; keyword: string; category: string }>>(() => {
+    try {
+      const raw = localStorage.getItem('budget_auto_category_rules_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [ruleKeyword, setRuleKeyword] = useState<string>('');
+  const [ruleCategory, setRuleCategory] = useState<string>('Alimentation');
 
   const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
@@ -828,6 +839,198 @@ export default function App() {
                   </tfoot>
                 </table>
               </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {(() => {
+        const availableCategories = Array.from(
+          new Set([
+            ...categoryEvolution.rows.map((r) => r.category),
+            ...transactions.map((tx) => tx.category).filter(Boolean),
+            'Alimentation',
+            'Transport',
+            'Logement',
+            'Loisirs',
+            'Santé',
+            'Abonnements',
+          ])
+        ).filter(Boolean);
+
+        const persistRules = (next: Array<{ id: string; keyword: string; category: string }>) => {
+          setAutoRules(next);
+          try {
+            localStorage.setItem('budget_auto_category_rules_v1', JSON.stringify(next));
+          } catch {
+            // ignore storage quota errors
+          }
+        };
+
+        const handleAddRule = (e: React.FormEvent) => {
+          e.preventDefault();
+          const kw = ruleKeyword.trim();
+          const cat = ruleCategory.trim();
+          if (!kw || !cat) return;
+          const next = [
+            ...autoRules.filter((r) => r.keyword.toLowerCase() !== kw.toLowerCase()),
+            { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, keyword: kw, category: cat },
+          ];
+          persistRules(next);
+          setRuleKeyword('');
+        };
+
+        const handleRemoveRule = (id: string) => {
+          persistRules(autoRules.filter((r) => r.id !== id));
+        };
+
+        const applyRulesToTransactions = () => {
+          if (autoRules.length === 0 || transactions.length === 0) return;
+          setTransactions((prev) =>
+            prev.map((tx) => {
+              const desc = (tx.description || '').toLowerCase();
+              const matched = autoRules.find((r) => desc.includes(r.keyword.toLowerCase()));
+              return matched ? { ...tx, category: matched.category } : tx;
+            })
+          );
+        };
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                <h2 style={{ margin: 0 }}>Règles de catégorisation automatique</h2>
+                <button
+                  type="button"
+                  onClick={applyRulesToTransactions}
+                  disabled={autoRules.length === 0 || transactions.length === 0}
+                  style={{
+                    padding: '0.4rem 0.75rem',
+                    borderRadius: '6px',
+                    border: '1px solid #0f766e',
+                    background: autoRules.length > 0 && transactions.length > 0 ? '#0f766e' : '#cbd5e1',
+                    color: '#fff',
+                    fontWeight: 600,
+                    cursor: autoRules.length > 0 && transactions.length > 0 ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  Appliquer aux transactions ({autoRules.length})
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleAddRule}
+                style={{
+                  display: 'flex',
+                  gap: '0.5rem',
+                  flexWrap: 'wrap',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                <input
+                  type="text"
+                  value={ruleKeyword}
+                  onChange={(e) => setRuleKeyword(e.target.value)}
+                  placeholder="Mot-clé (ex. metro, spotify, hydro)"
+                  style={{
+                    flex: '1 1 200px',
+                    padding: '0.38rem 0.6rem',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                  }}
+                />
+                <input
+                  list="auto-rule-categories"
+                  value={ruleCategory}
+                  onChange={(e) => setRuleCategory(e.target.value)}
+                  placeholder="Catégorie cible"
+                  style={{
+                    flex: '0 1 190px',
+                    padding: '0.38rem 0.6rem',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                  }}
+                />
+                <datalist id="auto-rule-categories">
+                  {availableCategories.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+                <button
+                  type="submit"
+                  style={{
+                    padding: '0.38rem 0.75rem',
+                    borderRadius: '6px',
+                    border: '1px solid #2563eb',
+                    background: '#2563eb',
+                    color: '#fff',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Ajouter la règle
+                </button>
+              </form>
+
+              {autoRules.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748b' }}>
+                  Aucune règle enregistrée. Ajoutez un mot-clé pour classer automatiquement vos transactions.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {autoRules.map((rule) => (
+                    <span
+                      key={rule.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        padding: '0.3rem 0.6rem',
+                        borderRadius: '999px',
+                        background: '#f1f5f9',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.85rem',
+                      }}
+                    >
+                      <strong>{rule.keyword}</strong>
+                      <span>→</span>
+                      <span style={{ color: '#0f766e', fontWeight: 600 }}>{rule.category}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRule(rule.id)}
+                        aria-label={`Supprimer la règle ${rule.keyword}`}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748b',
+                          cursor: 'pointer',
+                          fontWeight: 700,
+                          padding: 0,
+                          lineHeight: 1,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         );
