@@ -119,6 +119,10 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const hasLoadedInitialTxRef = useRef(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [compareMode, setCompareMode] = useState<'month' | 'year'>('month');
+  const [periodA, setPeriodA] = useState<string>('');
+  const [periodB, setPeriodB] = useState<string>('');
+
   const toggleAllSections = (collapse: boolean) => setCollapsedSections(collapse ? { summary: true, merchants: true, statements: true, evolution: true, transactions: true } : { summary: false, merchants: false, statements: false, evolution: false, transactions: false });
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const toggleMonth = (m: string) => setCollapsedMonths((prev) => ({ ...prev, [m]: !prev[m] }));
@@ -1276,6 +1280,282 @@ export default function App() {
                 <p style={{ margin: '0.6rem 0 0', fontSize: '0.88rem', color: '#0f766e', fontWeight: 500 }}>
                   {backupStatusMessage}
                 </p>
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {transactions.length > 0 && (() => {
+        const isExpenseTx = (tx: Transaction): boolean => {
+          const absVal = Math.abs(Number((tx as { absAmount?: number }).absAmount ?? (tx as { amount?: number }).amount ?? 0));
+          if (!Number.isFinite(absVal) || absVal === 0) return false;
+          return Boolean(tx.amount < 0 && tx.date);
+        };
+
+        const txAmount = (tx: Transaction): number => {
+          const rawAbs = Number((tx as { absAmount?: number }).absAmount);
+          if (Number.isFinite(rawAbs) && rawAbs > 0) return rawAbs;
+          return Math.abs(Number((tx as { amount?: number }).amount ?? 0));
+        };
+
+        const monthKeys = Array.from(
+          new Set(
+            transactions
+              .map((tx) => extractYearMonth(tx.date))
+              .filter((ym): ym is string => Boolean(ym))
+          )
+        ).sort();
+
+        const yearKeys = Array.from(
+          new Set(
+            monthKeys.map((ym) => ym.slice(0, 4))
+          )
+        ).sort();
+
+        const availableKeys = compareMode === 'year' ? yearKeys : monthKeys;
+        const effectiveA = availableKeys.includes(periodA)
+          ? periodA
+          : availableKeys.length >= 2
+            ? availableKeys[availableKeys.length - 2]
+            : availableKeys[0] ?? '';
+        const effectiveB = availableKeys.includes(periodB)
+          ? periodB
+          : availableKeys[availableKeys.length - 1] ?? '';
+
+        const formatKeyLabel = (key: string): string => {
+          if (!key) return '—';
+          return compareMode === 'year' ? `Année ${key}` : formatMonthLabel(key);
+        };
+
+        const sumByCategoryForKey = (targetKey: string): Map<string, number> => {
+          const map = new Map<string, number>();
+          if (!targetKey) return map;
+          for (const tx of transactions) {
+            if (!isExpenseTx(tx)) continue;
+            const ym = extractYearMonth(tx.date);
+            if (!ym) continue;
+            const matchKey = compareMode === 'year' ? ym.slice(0, 4) : ym;
+            if (matchKey !== targetKey) continue;
+            const cat = tx.category || 'Non catégorisé';
+            map.set(cat, (map.get(cat) ?? 0) + txAmount(tx));
+          }
+          return map;
+        };
+
+        const mapA = sumByCategoryForKey(effectiveA);
+        const mapB = sumByCategoryForKey(effectiveB);
+        const allCats = Array.from(new Set([...CATEGORIES, ...mapA.keys(), ...mapB.keys()])).filter(
+          (c) => (mapA.get(c) ?? 0) > 0 || (mapB.get(c) ?? 0) > 0
+        );
+
+        const rows = allCats
+          .map((cat) => {
+            const valA = mapA.get(cat) ?? 0;
+            const valB = mapB.get(cat) ?? 0;
+            const diff = valB - valA;
+            const pct = valA > 0 ? (diff / valA) * 100 : null;
+            return { category: cat, valA, valB, diff, pct };
+          })
+          .sort((x, y) => Math.max(y.valA, y.valB) - Math.max(x.valA, x.valB));
+
+        const totalA = rows.reduce((s, r) => s + r.valA, 0);
+        const totalB = rows.reduce((s, r) => s + r.valB, 0);
+        const totalDiff = totalB - totalA;
+        const totalPct = totalA > 0 ? (totalDiff / totalA) * 100 : null;
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  flexWrap: 'wrap',
+                  marginBottom: collapsedSections.periodComparison ? 0 : '0.85rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    aria-expanded={!collapsedSections.periodComparison}
+                    onClick={() => toggleSection('periodComparison')}
+                    style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}
+                  >
+                    {collapsedSections.periodComparison ? '▸ Développer' : '▾ Réduire'}
+                  </button>
+                  <h2 style={{ margin: 0 }}>Comparaison période contre période / année contre année</h2>
+                </div>
+
+                {!collapsedSections.periodComparison && availableKeys.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                      <span>Échelle :</span>
+                      <select
+                        value={compareMode}
+                        onChange={(e) => {
+                          const nextMode = e.target.value === 'year' ? 'year' : 'month';
+                          setCompareMode(nextMode);
+                          setPeriodA('');
+                          setPeriodB('');
+                        }}
+                        style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                      >
+                        <option value="month">Période (mois)</option>
+                        <option value="year">Année contre année</option>
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                      <span>Référence (A) :</span>
+                      <select
+                        value={effectiveA}
+                        onChange={(e) => setPeriodA(e.target.value)}
+                        style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                      >
+                        {availableKeys.map((k) => (
+                          <option key={k} value={k}>
+                            {formatKeyLabel(k)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                      <span>Comparée (B) :</span>
+                      <select
+                        value={effectiveB}
+                        onChange={(e) => setPeriodB(e.target.value)}
+                        style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                      >
+                        {availableKeys.map((k) => (
+                          <option key={k} value={k}>
+                            {formatKeyLabel(k)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPeriodA(effectiveB);
+                        setPeriodB(effectiveA);
+                      }}
+                      style={{ padding: '0.3rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer' }}
+                    >
+                      ⇄ Inverser
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!collapsedSections.periodComparison && (
+                availableKeys.length === 0 ? (
+                  <p style={{ margin: 0, color: '#64748b' }}>
+                    Aucune date exploitable trouvée sur les transactions pour effectuer une comparaison.
+                  </p>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                          <th style={{ padding: '0.5rem' }}>Catégorie</th>
+                          <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            {formatKeyLabel(effectiveA)}
+                          </th>
+                          <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            {formatKeyLabel(effectiveB)}
+                          </th>
+                          <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            Écart ($)
+                          </th>
+                          <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            Écart (%)
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r) => {
+                          const diffColor = r.diff > 0 ? '#b91c1c' : r.diff < 0 ? '#15803d' : '#475569';
+                          return (
+                            <tr key={r.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                              <td style={{ padding: '0.5rem', fontWeight: 500 }}>{r.category}</td>
+                              <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCad(r.valA)}
+                              </td>
+                              <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                                {formatCad(r.valB)}
+                              </td>
+                              <td
+                                style={{
+                                  padding: '0.5rem',
+                                  textAlign: 'right',
+                                  fontWeight: 600,
+                                  color: diffColor,
+                                  fontVariantNumeric: 'tabular-nums',
+                                }}
+                              >
+                                {formatCad(r.diff, true)}
+                              </td>
+                              <td
+                                style={{
+                                  padding: '0.5rem',
+                                  textAlign: 'right',
+                                  fontWeight: 600,
+                                  color: diffColor,
+                                  fontVariantNumeric: 'tabular-nums',
+                                }}
+                              >
+                                {r.pct === null ? '—' : `${r.pct > 0 ? '+' : ''}${r.pct.toFixed(1)} %`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{ borderTop: '2px solid #94a3b8', fontWeight: 700, background: '#f8fafc' }}>
+                          <td style={{ padding: '0.55rem' }}>Total des dépenses</td>
+                          <td style={{ padding: '0.55rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            {formatCad(totalA)}
+                          </td>
+                          <td style={{ padding: '0.55rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            {formatCad(totalB)}
+                          </td>
+                          <td
+                            style={{
+                              padding: '0.55rem',
+                              textAlign: 'right',
+                              color: totalDiff > 0 ? '#b91c1c' : totalDiff < 0 ? '#15803d' : '#0f172a',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            {formatCad(totalDiff, true)}
+                          </td>
+                          <td
+                            style={{
+                              padding: '0.55rem',
+                              textAlign: 'right',
+                              color: totalDiff > 0 ? '#b91c1c' : totalDiff < 0 ? '#15803d' : '#0f172a',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            {totalPct === null ? '—' : `${totalPct > 0 ? '+' : ''}${totalPct.toFixed(1)} %`}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )
               )}
             </div>
           </section>
