@@ -2091,14 +2091,14 @@ arr.push(tx);
 acc.set(k, arr);
 return acc;
 }, new Map<string, typeof visibleTransactions>()));
-const isCreditTx = (tx: { category?: string }) => {
+const isPaiementCreditTx = (tx: { category?: string }) => {
   const c = (tx.category || '').trim().toLowerCase();
   return c === 'paiement crédit' || c === 'paiement credit';
 };
 const keys = groups.map(([k]) => k);
-const totalCred = visibleTransactions.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => (tx.amount > 0 ? sum + tx.amount : sum), 0);
-const totalDeb = visibleTransactions.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => (tx.amount < 0 ? sum + tx.amount : sum), 0);
-const totalNet = visibleTransactions.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => sum + tx.amount, 0);
+const totalCred = visibleTransactions.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => (tx.amount > 0 ? sum + tx.amount : sum), 0);
+const totalDeb = visibleTransactions.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => (tx.amount < 0 ? sum + tx.amount : sum), 0);
+const totalNet = visibleTransactions.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => sum + tx.amount, 0);
 return (
 <div>
 <div style={{ display: 'flex', gap: '1.25rem', padding: '0.5rem 0.75rem', background: '#eef2ff', borderRadius: '4px', marginBottom: '0.65rem', flexWrap: 'wrap', fontWeight: 600 }}>
@@ -2113,9 +2113,9 @@ return (
 </div>
 {groups.map(([monthKey, monthTxs]) => {
 const isCol = !!collapsedMonths[monthKey];
-const tot = monthTxs.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => sum + tx.amount, 0);
-const cred = monthTxs.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => (tx.amount > 0 ? sum + tx.amount : sum), 0);
-const deb = monthTxs.filter((tx) => !isCreditTx(tx)).reduce((sum, tx) => (tx.amount < 0 ? sum + tx.amount : sum), 0);
+const tot = monthTxs.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => sum + tx.amount, 0);
+const cred = monthTxs.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => (tx.amount > 0 ? sum + tx.amount : sum), 0);
+const deb = monthTxs.filter((tx) => !isPaiementCreditTx(tx)).reduce((sum, tx) => (tx.amount < 0 ? sum + tx.amount : sum), 0);
 return (
 <div key={monthKey} style={{ marginBottom: '1.25rem' }}>
 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.65rem', background: '#f5f5f5', borderRadius: '4px', marginBottom: isCol ? 0 : '0.4rem' }}>
