@@ -389,6 +389,7 @@ export default function App() {
     return { months, rows };
   }, [transactions, budgets, summaryByCategory]);
   const [selectedEvolutionCat, setSelectedEvolutionCat] = useState<string>('ALL');
+  const [chartMode, setChartMode] = useState<'bars' | 'line'>('bars');
 
   const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
@@ -826,8 +827,19 @@ export default function App() {
                         </option>
                       ))}
                     </select>
-                  </label>
-                </div>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem' }}>
+            <span>Affichage :</span>
+            <select
+              value={chartMode}
+              onChange={(e) => setChartMode(e.target.value as 'bars' | 'line')}
+              style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+            >
+              <option value="bars">Barres</option>
+              <option value="line">Courbe / tendance</option>
+            </select>
+          </label>
+        </div>
 
                 {(() => {
                   const targetRow =
@@ -880,16 +892,22 @@ export default function App() {
 
                           return (
                             <g key={categoryEvolution.months[idx]}>
-                              <rect
-                                x={x}
-                                y={y}
-                                width={barWidth}
-                                height={Math.max(val > 0 ? 3 : 0, barH)}
-                                rx={4}
-                                fill={fill}
-                              >
-                                <title>{`${label} : ${formatCad(val)}`}</title>
-                              </rect>
+                              {chartMode === 'bars' ? (
+                            <rect
+                              x={x}
+                              y={y}
+                              width={barWidth}
+                              height={Math.max(val > 0 ? 3 : 0, barH)}
+                              rx={4}
+                              fill={fill}
+                            >
+                              <title>{`${label} : ${formatCad(val)}`}</title>
+                            </rect>
+                          ) : (
+                            <circle cx={x + barWidth / 2} cy={y} r={4.5} fill={fill}>
+                              <title>{`${label} : ${formatCad(val)}`}</title>
+                            </circle>
+                          )}
                               {val > 0 && (
                                 <text
                                   x={x + barWidth / 2}
@@ -913,7 +931,56 @@ export default function App() {
                             </g>
                           );
                         })}
-                      </svg>
+                    {chartMode === 'line' && seriesValues.length > 1 && (() => {
+                      const points = seriesValues
+                        .map((val, idx) => {
+                          const x = barGap + idx * ((chartWidth - barGap) / Math.max(1, seriesValues.length)) + barWidth / 2;
+                          const barH = Math.round((val / maxVal) * plotHeight);
+                          const y = padTop + (plotHeight - barH);
+                          return `${x},${y}`;
+                        })
+                        .join(' ');
+
+                      const n = seriesValues.length;
+                      const meanX = (n - 1) / 2;
+                      const meanY = seriesValues.reduce((a, b) => a + b, 0) / n;
+                      let num = 0;
+                      let den = 0;
+                      for (let i = 0; i < n; i++) {
+                        num += (i - meanX) * (seriesValues[i] - meanY);
+                        den += (i - meanX) * (i - meanX);
+                      }
+                      const slope = den === 0 ? 0 : num / den;
+                      const intercept = meanY - slope * meanX;
+                      const y0 = intercept;
+                      const y1 = intercept + slope * (n - 1);
+
+                      const xStart = barGap + barWidth / 2;
+                      const xEnd = barGap + (n - 1) * ((chartWidth - barGap) / Math.max(1, n)) + barWidth / 2;
+                      const yStart = padTop + (plotHeight - Math.round((y0 / maxVal) * plotHeight));
+                      const yEnd = padTop + (plotHeight - Math.round((y1 / maxVal) * plotHeight));
+
+                      return (
+                        <>
+                          <polyline
+                            fill="none"
+                            stroke={targetRow ? '#2563eb' : '#0f766e'}
+                            strokeWidth={2.5}
+                            points={points}
+                          />
+                          <line
+                            x1={xStart}
+                            y1={yStart}
+                            x2={xEnd}
+                            y2={yEnd}
+                            stroke="#64748b"
+                            strokeWidth={1.5}
+                            strokeDasharray="4 4"
+                          />
+                        </>
+                      );
+                    })()}
+                  </svg>
                     </div>
                   );
                 })()}
