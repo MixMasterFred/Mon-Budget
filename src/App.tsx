@@ -866,6 +866,40 @@ export default function App() {
 
                   return (
                     <div style={{ marginBottom: '1.25rem', overflowX: 'auto' }}>
+                    {seriesValues.length > 1 && (() => {
+                      const n = seriesValues.length;
+                      const meanX = (n - 1) / 2;
+                      const meanY = seriesValues.reduce((a, b) => a + b, 0) / n;
+                      let num = 0;
+                      let den = 0;
+                      for (let i = 0; i < n; i++) {
+                        num += (i - meanX) * (seriesValues[i] - meanY);
+                        den += (i - meanX) * (i - meanX);
+                      }
+                      const slope = den === 0 ? 0 : num / den;
+                      const sign = slope > 0 ? '+' : slope < 0 ? '-' : '';
+                      const formattedSlope = `${sign}${formatCad(Math.abs(slope))} / mois`;
+                      const slopeColor = slope > 0 ? '#dc2626' : slope < 0 ? '#16a34a' : '#475569';
+                      const arrow = slope > 0 ? '↗ ' : slope < 0 ? '↘ ' : '';
+
+                      return (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            marginBottom: '0.5rem',
+                            fontSize: '0.9rem',
+                            color: '#334155',
+                          }}
+                        >
+                          <span>Tendance :</span>
+                          <strong style={{ color: slopeColor, fontVariantNumeric: 'tabular-nums' }}>
+                            {arrow}{formattedSlope}
+                          </strong>
+                        </div>
+                      );
+                    })()}
                       <svg
                         width={chartWidth}
                         height={chartHeight}
