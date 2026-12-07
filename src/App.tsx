@@ -87,6 +87,26 @@ function extractPeriodLabel(tx: Transaction): string {
 }
 
 
+
+function extractYearMonth(dateStr: string): string {
+  const raw = String(dateStr ?? '').trim();
+  const iso = /^(\d{4})-(\d{2})/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  if (slash) {
+    const a = Number.parseInt(slash[1], 10);
+    const b = Number.parseInt(slash[2], 10);
+    const month = a > 12 ? b : a;
+    return `${slash[3]}-${String(month).padStart(2, '0')}`;
+  }
+  const lower = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const frMonths = ['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+  const yr = /\b(20\d{2})\b/.exec(lower);
+  const mIdx = frMonths.findIndex((m) => lower.includes(m));
+  if (yr && mIdx >= 0) return `${yr[1]}-${String(mIdx + 1).padStart(2, '0')}`;
+  return '';
+}
+
 function formatMonthLabel(monthKey: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
   if (!match) return monthKey;
@@ -319,7 +339,56 @@ export default function App() {
     });
   }, [transactions, budgets, totalExpenses]);
 
-  const topMerchants = useMemo(() => {
+  const categoryEvolution = useMemo(() => {
+    const monthSet = new Set<string>();
+    const catMonthMap = new Map<string, Map<string, number>>();
+
+    for (const tx of transactions) {
+      if (tx.amount < 0) {
+        const ym = extractYearMonth(tx.date);
+        if (!ym) continue;
+        const cat = tx.category || 'Autres';
+        if (cat === 'Dépôts / Revenus') continue;
+        monthSet.add(ym);
+        if (!catMonthMap.has(cat)) catMonthMap.set(cat, new Map<string, number>());
+        const mMap = catMonthMap.get(cat)!;
+        mMap.set(ym, (mMap.get(ym) ?? 0) + Math.abs(tx.amount));
+      }
+    }
+
+    const months = Array.from(monthSet).sort();
+    const budgetMap = new Map<string, number>(budgets.map((b) => [b.category, b.monthlyLimit]));
+
+    const categories = Array.from(
+      new Set([
+        ...summaryByCategory.map((r) => r.category),
+        ...Array.from(catMonthMap.keys()),
+      ])
+    );
+
+    const rows = categories.map((category) => {
+      const mMap = catMonthMap.get(category) ?? new Map<string, number>();
+      const monthlyLimit = budgetMap.get(category) ?? 0;
+      const values = months.map((m) => mMap.get(m) ?? 0);
+      const nonZeroMonths = values.filter((v) => v > 0);
+      const lastNonZero = nonZeroMonths.length > 0 ? nonZeroMonths[nonZeroMonths.length - 1] : 0;
+      const prevNonZero = nonZeroMonths.length > 1 ? nonZeroMonths[nonZeroMonths.length - 2] : 0;
+      const deltaPct = prevNonZero > 0 ? ((lastNonZero - prevNonZero) / prevNonZero) * 100 : null;
+      const total = values.reduce((acc, v) => acc + v, 0);
+
+      return {
+        category,
+        monthlyLimit,
+        values,
+        total,
+        lastNonZero,
+        deltaPct,
+      };
+    });
+
+    return { months, rows };
+  }, [transactions, budgets, summaryByCategory]);
+const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
     for (const tx of transactions) {
       if (tx.amount < 0) {
@@ -718,7 +787,91 @@ export default function App() {
       )}
 
       {transactions.length > 0 && (
-        <section style={{ marginBottom: '1.5rem' }}>
+        
+      <>
+<section style={{ marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1rem', background: '#fff' }}>
+          <button
+            type="button"
+            aria-expanded={!collapsedSections.evolution}
+            onClick={() => toggleSection('evolution')}
+            style={{ padding: '0.25rem 0.6rem', cursor: 'pointer' }}
+          >
+            {collapsedSections.evolution ? '▸ Développer' : '▾ Réduire'}
+          </button>
+          <h2 style={{ margin: 0 }}>Suivi et évolution par catégorie</h2>
+        </div>
+
+        {!collapsedSections.evolution && (
+          <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem' }}>
+            {categoryEvolution.months.length === 0 ? (
+              <p style={{ margin: 0, color: '#64748b' }}>Aucune donnée mensuelle disponible pour le moment.</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                    <th style={{ padding: '0.5rem' }}>Catégorie</th>
+                    {categoryEvolution.months.map((m) => (
+                      <th key={m} style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                        {formatMonthLabel(m)}
+                      </th>
+                    ))}
+                    <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Total</th>
+                    <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Évolution</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {categoryEvolution.rows.map((r) => {
+                    const deltaLabel =
+                      r.deltaPct === null
+                        ? '—'
+                        : `${r.deltaPct > 0 ? '↗ +' : r.deltaPct < 0 ? '↘ ' : ''}${r.deltaPct.toFixed(1)} %`;
+                    const deltaColor =
+                      r.deltaPct === null
+                        ? '#64748b'
+                        : r.deltaPct > 0
+                        ? '#dc2626'
+                        : r.deltaPct < 0
+                        ? '#16a34a'
+                        : '#334155';
+
+                    return (
+                      <tr key={r.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '0.5rem', fontWeight: 500 }}>{r.category}</td>
+                        {r.values.map((val, idx) => {
+                          const overBudget = r.monthlyLimit > 0 && val > r.monthlyLimit;
+                          return (
+                            <td
+                              key={categoryEvolution.months[idx]}
+                              style={{
+                                padding: '0.5rem',
+                                textAlign: 'right',
+                                fontVariantNumeric: 'tabular-nums',
+                                color: overBudget ? '#dc2626' : val === 0 ? '#94a3b8' : '#0f172a',
+                                fontWeight: overBudget ? 600 : 400,
+                              }}
+                            >
+                              {val > 0 ? formatCad(val) : '0,00 $'}
+                            </td>
+                          );
+                        })}
+                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                          {formatCad(r.total)}
+                        </td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: deltaColor }}>
+                          {deltaLabel}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+      </section>
+
+<section style={{ marginBottom: '1.5rem' }}>
           <div
             style={{
               display: 'flex',
@@ -872,6 +1025,7 @@ return (
 })()}
             </>)}
         </section>
+      </>
       )}
     </main>
   );
