@@ -852,7 +852,8 @@ export default function App() {
                     return categoryEvolution.rows.reduce((sum, r) => sum + (r.values[idx] ?? 0), 0);
                   });
 
-                  const maxVal = Math.max(1, ...seriesValues);
+                  const budgetLimit = targetRow && targetRow.monthlyLimit > 0 ? targetRow.monthlyLimit : 0;
+          const maxVal = Math.max(1, budgetLimit, ...seriesValues);
                   const chartWidth = Math.max(420, categoryEvolution.months.length * 76);
                   const chartHeight = 170;
                   const padTop = 18;
