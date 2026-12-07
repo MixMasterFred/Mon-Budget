@@ -1,10 +1,11 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+﻿import {useEffect, useMemo, useState, useRef} from 'react';
 import { extractLinesFromPdf } from './utils/pdfReader';
 import { parseRbcTransactions, type Transaction } from './utils/rbcParser';
 import { detectStatementType } from './utils/detectStatementType';
 import { parseCibcCreditCard } from './utils/cibcCreditCard';
 import {
   clearSavedTransactions,
+  saveTransactions,
   loadBudgets,
   loadCategoryRules,
   loadSavedTransactions,
@@ -116,6 +117,7 @@ function formatMonthLabel(monthKey: string): string {
 
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const hasLoadedInitialTxRef = useRef(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const toggleAllSections = (collapse: boolean) => setCollapsedSections(collapse ? { summary: true, merchants: true, statements: true, evolution: true, transactions: true } : { summary: false, merchants: false, statements: false, evolution: false, transactions: false });
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
@@ -139,6 +141,7 @@ export default function App() {
           loadCategoryRules(),
         ]);
         setTransactions(savedTx);
+        hasLoadedInitialTxRef.current = true;
         setBudgets(savedBudgets);
         setCategoryRules(savedRules);
         const ruleCount = Object.keys(savedRules).length;
@@ -149,6 +152,7 @@ export default function App() {
         );
       } catch (err) {
         console.error(err);
+        hasLoadedInitialTxRef.current = true;
         setStatus('Erreur lors de l’ouverture du stockage local IndexedDB.');
       }
     }
@@ -263,6 +267,12 @@ export default function App() {
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '') === 'paiement credit';
+
+  
+  useEffect(() => {
+    if (!hasLoadedInitialTxRef.current) return;
+    void saveTransactions(transactions);
+  }, [transactions]);
 
   const totalExpenses = useMemo(
     () =>
