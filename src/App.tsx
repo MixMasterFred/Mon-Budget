@@ -245,12 +245,19 @@ export default function App() {
     );
   }
 
+  const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
+
   async function handleBudgetChange(category: string, valueStr: string) {
+    setBudgetDrafts((prev) => ({ ...prev, [category]: valueStr }));
     const numeric = Number(valueStr);
-    const safeLimit = Number.isNaN(numeric) ? 0 : Math.max(0, numeric);
-    setBudgets((prev) =>
-      prev.map((b) => (b.category === category ? { ...b, monthlyLimit: safeLimit } : b))
-    );
+    const safeLimit = valueStr.trim() === '' || Number.isNaN(numeric) ? 0 : Math.max(0, numeric);
+    setBudgets((prev) => {
+      const exists = prev.some((b) => b.category === category);
+      if (exists) {
+        return prev.map((b) => (b.category === category ? { ...b, monthlyLimit: safeLimit } : b));
+      }
+      return [...prev, { category, monthlyLimit: safeLimit }];
+    });
     await saveBudgetLimit(category, safeLimit);
   }
     async function handleClearAll() {
@@ -1532,8 +1539,27 @@ export default function App() {
                       type="number"
                       min={0}
                       step={10}
-                      value={row.monthlyLimit}
+                      value={budgetDrafts[row.category] !== undefined ? budgetDrafts[row.category] : String(row.monthlyLimit)}
+                      onFocus={(e) => {
+                        if (row.monthlyLimit === 0) {
+                          setBudgetDrafts((prev) => ({ ...prev, [row.category]: '' }));
+                          e.currentTarget.select();
+                        }
+                      }}
                       onChange={(e) => handleBudgetChange(row.category, e.target.value)}
+                      onBlur={() => {
+                        const raw = budgetDrafts[row.category];
+                        if (raw !== undefined) {
+                          const num = Number(raw);
+                          const clean = raw.trim() === '' || Number.isNaN(num) ? 0 : Math.max(0, num);
+                          setBudgetDrafts((prev) => {
+                            const copy = { ...prev };
+                            delete copy[row.category];
+                            return copy;
+                          });
+                          void handleBudgetChange(row.category, String(clean));
+                        }
+                      }}
                       style={{ width: 90, textAlign: 'right', padding: '0.2rem 0.4rem' , fontVariantNumeric: 'tabular-nums'}}
                     />
                   </td>
