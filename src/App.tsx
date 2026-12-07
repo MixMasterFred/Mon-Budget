@@ -339,6 +339,22 @@ export default function App() {
     });
   }, [transactions, budgets, totalExpenses]);
 
+    const isCreditCardPayment = (tx: { description?: string; category?: string }) => {
+    const desc = (tx.description || '').toLowerCase();
+    const cat = (tx.category || '').toLowerCase();
+    if (cat.includes('paiement crédit') || cat.includes('paiement credit') || cat.includes('transfert')) {
+      return true;
+    }
+    return /paiement\s*(de\s*)?(carte|cr[eé]dit|visa|mastercard|amex)|credit\s*card\s*payment|payment\s*to\s*card/i.test(
+      desc
+    );
+  };
+
+  const activeTransactions = useMemo(
+    () => transactions.filter((tx) => !isCreditCardPayment(tx)),
+    [transactions]
+  );
+
   const categoryEvolution = useMemo(() => {
     const monthSet = new Set<string>();
     const catMonthMap = new Map<string, Map<string, number>>();
@@ -886,7 +902,7 @@ export default function App() {
         };
 
         const applyRulesToTransactions = () => {
-          if (autoRules.length === 0 || transactions.length === 0) return;
+          if (autoRules.length === 0 || activeTransactions.length === 0) return;
           setTransactions((prev) =>
             prev.map((tx) => {
               const desc = (tx.description || '').toLowerCase();
@@ -920,7 +936,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={applyRulesToTransactions}
-                  disabled={autoRules.length === 0 || transactions.length === 0}
+                  disabled={autoRules.length === 0 || activeTransactions.length === 0}
                   style={{
                     padding: '0.4rem 0.75rem',
                     borderRadius: '6px',
@@ -1222,7 +1238,7 @@ export default function App() {
       })()}
 
       {transactions.length > 0 && (() => {
-        const expenseTx = transactions
+        const expenseTx = activeTransactions
           .filter((tx) => tx.amount < 0 && tx.date)
           .map((tx) => ({
             ...tx,
