@@ -403,6 +403,7 @@ export default function App() {
   });
   const [ruleKeyword, setRuleKeyword] = useState<string>('');
   const [ruleCategory, setRuleCategory] = useState<string>('Alimentation');
+  const [backupStatusMessage, setBackupStatusMessage] = useState<string>('');
 
   const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
@@ -1030,6 +1031,190 @@ export default function App() {
                     </span>
                   ))}
                 </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {(() => {
+        const triggerDownload = (content: string, filename: string, mimeType: string) => {
+          const blob = new Blob(['\uFEFF' + content], { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        };
+
+        const handleExportEvolutionCsv = () => {
+          if (categoryEvolution.months.length === 0 || categoryEvolution.rows.length === 0) return;
+          const escapeCsv = (v: unknown) => {
+            const s = String(v ?? '');
+            return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          };
+          const headers = ['Catégorie', ...categoryEvolution.months, 'Total', 'Limite mensuelle'];
+          const linesCsv = [
+            headers.map(escapeCsv).join(';'),
+            ...categoryEvolution.rows.map((r) => {
+              const rowVals = [
+                r.category,
+                ...categoryEvolution.months.map((_, idx) => (r.values[idx] ?? 0).toFixed(2)),
+                r.total.toFixed(2),
+                (r.monthlyLimit ?? 0).toFixed(2),
+              ];
+              return rowVals.map(escapeCsv).join(';');
+            }),
+          ];
+          const stamp = new Date().toISOString().slice(0, 10);
+          triggerDownload(linesCsv.join('\r\n'), `evolution-categories-${stamp}.csv`, 'text/csv;charset=utf-8;');
+          setBackupStatusMessage('Export CSV généré.');
+        };
+
+        const collectLocalConfig = () => {
+          const extraStorage: Record<string, unknown> = {};
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k !== 'budget_auto_category_rules_v1' && /budget|limit|cat/i.test(k)) {
+                const raw = localStorage.getItem(k);
+                if (raw !== null) {
+                  try {
+                    extraStorage[k] = JSON.parse(raw);
+                  } catch {
+                    extraStorage[k] = raw;
+                  }
+                }
+              }
+            }
+          } catch {
+            // ignore storage errors
+          }
+          return {
+            exportedAt: new Date().toISOString(),
+            app: 'budget-pdf-local',
+            autoRules,
+            localSettings: extraStorage,
+          };
+        };
+
+        const handleExportConfigJson = () => {
+          const payload = JSON.stringify(collectLocalConfig(), null, 2);
+          const stamp = new Date().toISOString().slice(0, 10);
+          triggerDownload(payload, `budget-config-${stamp}.json`, 'application/json;charset=utf-8;');
+          setBackupStatusMessage('Configuration JSON sauvegardée.');
+        };
+
+        const handleImportConfigJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed?.autoRules)) {
+              setAutoRules(parsed.autoRules);
+              try {
+                localStorage.setItem('budget_auto_category_rules_v1', JSON.stringify(parsed.autoRules));
+              } catch {
+                // ignore storage errors
+              }
+            }
+            if (parsed?.localSettings && typeof parsed.localSettings === 'object') {
+              for (const [k, v] of Object.entries(parsed.localSettings)) {
+                try {
+                  localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+                } catch {
+                  // ignore storage errors
+                }
+              }
+            }
+            setBackupStatusMessage(`Configuration restaurée depuis ${file.name}.`);
+          } catch {
+            setBackupStatusMessage('Fichier JSON invalide.');
+          }
+        };
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                }}
+              >
+                <h2 style={{ margin: 0 }}>Export CSV et sauvegarde de configuration</h2>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={handleExportEvolutionCsv}
+                    disabled={categoryEvolution.months.length === 0 || categoryEvolution.rows.length === 0}
+                    style={{
+                      padding: '0.4rem 0.75rem',
+                      borderRadius: '6px',
+                      border: '1px solid #0f766e',
+                      background: '#0f766e',
+                      color: '#fff',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Exporter évolution (CSV)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportConfigJson}
+                    style={{
+                      padding: '0.4rem 0.75rem',
+                      borderRadius: '6px',
+                      border: '1px solid #2563eb',
+                      background: '#2563eb',
+                      color: '#fff',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Sauvegarder config (JSON)
+                  </button>
+                  <label
+                    style={{
+                      padding: '0.4rem 0.75rem',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#0f172a',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Restaurer config (JSON)
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleImportConfigJson}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                </div>
+              </div>
+              {backupStatusMessage && (
+                <p style={{ margin: '0.6rem 0 0', fontSize: '0.88rem', color: '#0f766e', fontWeight: 500 }}>
+                  {backupStatusMessage}
+                </p>
               )}
             </div>
           </section>
