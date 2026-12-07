@@ -388,7 +388,9 @@ export default function App() {
 
     return { months, rows };
   }, [transactions, budgets, summaryByCategory]);
-const topMerchants = useMemo(() => {
+  const [selectedEvolutionCat, setSelectedEvolutionCat] = useState<string>('ALL');
+
+  const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
     for (const tx of transactions) {
       if (tx.amount < 0) {
@@ -577,7 +579,8 @@ const topMerchants = useMemo(() => {
           
         </div>
         {!collapsedSections.summary && (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        
+<table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
               <th style={{ padding: '0.5rem' }}>Catégorie</th>
@@ -807,65 +810,174 @@ const topMerchants = useMemo(() => {
             {categoryEvolution.months.length === 0 ? (
               <p style={{ margin: 0, color: '#64748b' }}>Aucune donnée mensuelle disponible pour le moment.</p>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
-                    <th style={{ padding: '0.5rem' }}>Catégorie</th>
-                    {categoryEvolution.months.map((m) => (
-                      <th key={m} style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {formatMonthLabel(m)}
-                      </th>
-                    ))}
-                    <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Total</th>
-                    <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Évolution</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryEvolution.rows.map((r) => {
-                    const deltaLabel =
-                      r.deltaPct === null
-                        ? '—'
-                        : `${r.deltaPct > 0 ? '↗ +' : r.deltaPct < 0 ? '↘ ' : ''}${r.deltaPct.toFixed(1)} %`;
-                    const deltaColor =
-                      r.deltaPct === null
-                        ? '#64748b'
-                        : r.deltaPct > 0
-                        ? '#dc2626'
-                        : r.deltaPct < 0
-                        ? '#16a34a'
-                        : '#334155';
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem' }}>
+                    <span>Catégorie du graphique :</span>
+                    <select
+                      value={selectedEvolutionCat}
+                      onChange={(e) => setSelectedEvolutionCat(e.target.value)}
+                      style={{ padding: '0.3rem 0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    >
+                      <option value="ALL">Total mensuel (toutes catégories)</option>
+                      {categoryEvolution.rows.map((r) => (
+                        <option key={r.category} value={r.category}>
+                          {r.category}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
-                    return (
-                      <tr key={r.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                        <td style={{ padding: '0.5rem', fontWeight: 500 }}>{r.category}</td>
-                        {r.values.map((val, idx) => {
-                          const overBudget = r.monthlyLimit > 0 && val > r.monthlyLimit;
+                {(() => {
+                  const targetRow =
+                    selectedEvolutionCat === 'ALL'
+                      ? null
+                      : categoryEvolution.rows.find((r) => r.category === selectedEvolutionCat) ?? null;
+
+                  const seriesValues = categoryEvolution.months.map((_, idx) => {
+                    if (targetRow) return targetRow.values[idx] ?? 0;
+                    return categoryEvolution.rows.reduce((sum, r) => sum + (r.values[idx] ?? 0), 0);
+                  });
+
+                  const maxVal = Math.max(1, ...seriesValues);
+                  const chartWidth = Math.max(420, categoryEvolution.months.length * 76);
+                  const chartHeight = 170;
+                  const padTop = 18;
+                  const padBottom = 28;
+                  const plotHeight = chartHeight - padTop - padBottom;
+                  const barGap = 14;
+                  const barWidth = Math.max(
+                    18,
+                    Math.min(54, (chartWidth - barGap * (seriesValues.length + 1)) / Math.max(1, seriesValues.length))
+                  );
+
+                  return (
+                    <div style={{ marginBottom: '1.25rem', overflowX: 'auto' }}>
+                      <svg
+                        width={chartWidth}
+                        height={chartHeight}
+                        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                        role="img"
+                        aria-label="Graphique d'évolution mensuelle"
+                        style={{ display: 'block', maxWidth: '100%' }}
+                      >
+                        <line
+                          x1={0}
+                          y1={padTop + plotHeight}
+                          x2={chartWidth}
+                          y2={padTop + plotHeight}
+                          stroke="#cbd5e1"
+                          strokeWidth={1}
+                        />
+                        {seriesValues.map((val, idx) => {
+                          const barH = Math.round((val / maxVal) * plotHeight);
+                          const x = barGap + idx * ((chartWidth - barGap) / Math.max(1, seriesValues.length));
+                          const y = padTop + (plotHeight - barH);
+                          const overBudget = Boolean(targetRow && targetRow.monthlyLimit > 0 && val > targetRow.monthlyLimit);
+                          const fill = overBudget ? '#dc2626' : targetRow ? '#2563eb' : '#0f766e';
+                          const label = formatMonthLabel(categoryEvolution.months[idx]);
+
                           return (
-                            <td
-                              key={categoryEvolution.months[idx]}
-                              style={{
-                                padding: '0.5rem',
-                                textAlign: 'right',
-                                fontVariantNumeric: 'tabular-nums',
-                                color: overBudget ? '#dc2626' : val === 0 ? '#94a3b8' : '#0f172a',
-                                fontWeight: overBudget ? 600 : 400,
-                              }}
-                            >
-                              {val > 0 ? formatCad(val) : '0,00 $'}
-                            </td>
+                            <g key={categoryEvolution.months[idx]}>
+                              <rect
+                                x={x}
+                                y={y}
+                                width={barWidth}
+                                height={Math.max(val > 0 ? 3 : 0, barH)}
+                                rx={4}
+                                fill={fill}
+                              >
+                                <title>{`${label} : ${formatCad(val)}`}</title>
+                              </rect>
+                              {val > 0 && (
+                                <text
+                                  x={x + barWidth / 2}
+                                  y={Math.max(12, y - 4)}
+                                  textAnchor="middle"
+                                  fontSize="10"
+                                  fill="#334155"
+                                >
+                                  {Math.round(val)} $
+                                </text>
+                              )}
+                              <text
+                                x={x + barWidth / 2}
+                                y={chartHeight - 8}
+                                textAnchor="middle"
+                                fontSize="11"
+                                fill="#475569"
+                              >
+                                {label}
+                              </text>
+                            </g>
                           );
                         })}
-                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-                          {formatCad(r.total)}
-                        </td>
-                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: deltaColor }}>
-                          {deltaLabel}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                      </svg>
+                    </div>
+                  );
+                })()}
+
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                      <th style={{ padding: '0.5rem' }}>Catégorie</th>
+                      {categoryEvolution.months.map((m) => (
+                        <th key={m} style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {formatMonthLabel(m)}
+                        </th>
+                      ))}
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Total</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>Évolution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categoryEvolution.rows.map((r) => {
+                      const deltaLabel =
+                        r.deltaPct === null
+                          ? '—'
+                          : `${r.deltaPct > 0 ? '↗ +' : r.deltaPct < 0 ? '↘ ' : ''}${r.deltaPct.toFixed(1)} %`;
+                      const deltaColor =
+                        r.deltaPct === null
+                          ? '#64748b'
+                          : r.deltaPct > 0
+                          ? '#dc2626'
+                          : r.deltaPct < 0
+                          ? '#16a34a'
+                          : '#334155';
+
+                      return (
+                        <tr key={r.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                          <td style={{ padding: '0.5rem', fontWeight: 500 }}>{r.category}</td>
+                          {r.values.map((val, idx) => {
+                            const overBudget = r.monthlyLimit > 0 && val > r.monthlyLimit;
+                            return (
+                              <td
+                                key={categoryEvolution.months[idx]}
+                                style={{
+                                  padding: '0.5rem',
+                                  textAlign: 'right',
+                                  fontVariantNumeric: 'tabular-nums',
+                                  color: overBudget ? '#dc2626' : val === 0 ? '#94a3b8' : '#0f172a',
+                                  fontWeight: overBudget ? 600 : 400,
+                                }}
+                              >
+                                {val > 0 ? formatCad(val) : '0,00 $'}
+                              </td>
+                            );
+                          })}
+                          <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                            {formatCad(r.total)}
+                          </td>
+                          <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: deltaColor }}>
+                            {deltaLabel}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </>
             )}
           </div>
         )}
