@@ -647,6 +647,202 @@ export default function App() {
         );
       })()}
 
+      {transactions.length > 0 && (() => {
+        const expenseTx = transactions
+          .filter((tx) => tx.amount < 0 && tx.date)
+          .map((tx) => ({
+            ...tx,
+            absAmount: Math.abs(tx.amount),
+            timestamp: Date.parse(tx.date),
+            normKey: (tx.description || tx.category || 'transaction')
+              .toLowerCase()
+              .replace(/[0-9]+/g, '')
+              .replace(/[^a-zà-ÿ]+/gi, ' ')
+              .trim()
+              .slice(0, 32),
+          }))
+          .filter((tx) => !Number.isNaN(tx.timestamp) && tx.normKey.length > 0)
+          .sort((a, b) => a.timestamp - b.timestamp);
+
+        const groups = new Map<string, typeof expenseTx>();
+        for (const tx of expenseTx) {
+          const list = groups.get(tx.normKey) ?? [];
+          list.push(tx);
+          groups.set(tx.normKey, list);
+        }
+
+        const recurringItems: Array<{
+          key: string;
+          label: string;
+          category: string;
+          avgAmount: number;
+          avgDays: number;
+          count: number;
+          lastDate: string;
+        }> = [];
+
+        groups.forEach((items, key) => {
+          if (items.length < 2) return;
+          const intervals: number[] = [];
+          for (let i = 1; i < items.length; i++) {
+            const diffDays = (items[i].timestamp - items[i - 1].timestamp) / 86400000;
+            if (diffDays >= 15 && diffDays <= 45) {
+              intervals.push(diffDays);
+            }
+          }
+          if (intervals.length === 0) return;
+
+          const avgAmount = items.reduce((s, x) => s + x.absAmount, 0) / items.length;
+          const amountConsistent = items.every(
+            (x) => avgAmount > 0 && Math.abs(x.absAmount - avgAmount) / avgAmount <= 0.25
+          );
+          if (!amountConsistent) return;
+
+          const avgDays = Math.round(intervals.reduce((s, d) => s + d, 0) / intervals.length);
+          const last = items[items.length - 1];
+          recurringItems.push({
+            key,
+            label: last.description || key,
+            category: last.category || 'Non catégorisé',
+            avgAmount,
+            avgDays,
+            count: items.length,
+            lastDate: last.date,
+          });
+        });
+
+        recurringItems.sort((a, b) => b.avgAmount - a.avgAmount);
+
+        const byCategory = new Map<string, number[]>();
+        for (const tx of expenseTx) {
+          const cat = tx.category || 'Non catégorisé';
+          const arr = byCategory.get(cat) ?? [];
+          arr.push(tx.absAmount);
+          byCategory.set(cat, arr);
+        }
+
+        const anomalies = expenseTx
+          .filter((tx) => {
+            const cat = tx.category || 'Non catégorisé';
+            const vals = byCategory.get(cat) ?? [];
+            if (vals.length < 3) return false;
+            const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
+            return avg > 0 && tx.absAmount >= avg * 1.8 && tx.absAmount - avg >= 25;
+          })
+          .map((tx) => {
+            const cat = tx.category || 'Non catégorisé';
+            const vals = byCategory.get(cat) ?? [];
+            const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
+            return {
+              id: tx.id ?? `${tx.date}-${tx.description}-${tx.absAmount}`,
+              date: tx.date,
+              description: tx.description || cat,
+              category: cat,
+              amount: tx.absAmount,
+              avg,
+              ratio: tx.absAmount / avg,
+            };
+          })
+          .sort((a, b) => b.amount - a.amount)
+          .slice(0, 8);
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <h2 style={{ margin: '0 0 0.85rem' }}>Dépenses récurrentes et anomalies</h2>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.98rem', color: '#0f172a' }}>
+                    Dépenses récurrentes ({recurringItems.length})
+                  </h3>
+                  {recurringItems.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748b' }}>
+                      Aucune récurrence périodique détectée sur les transactions chargées.
+                    </p>
+                  ) : (
+                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      {recurringItems.map((item) => (
+                        <li
+                          key={item.key}
+                          style={{
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '8px',
+                            padding: '0.55rem 0.7rem',
+                            background: '#f8fafc',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{item.label}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+                              {item.category} · ~{item.avgDays} j ({item.count}x · dern. {item.lastDate})
+                            </div>
+                          </div>
+                          <strong style={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.92rem' }}>
+                            {formatCad(item.avgAmount)}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.98rem', color: '#0f172a' }}>
+                    Anomalies de montant ({anomalies.length})
+                  </h3>
+                  {anomalies.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748b' }}>
+                      Aucun écart atypique détecté au-dessus des moyennes de catégorie.
+                    </p>
+                  ) : (
+                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      {anomalies.map((a) => (
+                        <li
+                          key={a.id}
+                          style={{
+                            border: '1px solid #fecaca',
+                            borderLeft: '4px solid #dc2626',
+                            borderRadius: '8px',
+                            padding: '0.55rem 0.7rem',
+                            background: '#fef2f2',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{a.description}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#7f1d1d' }}>
+                              {a.date} · {a.category} · {a.ratio.toFixed(1)}x la moyenne ({formatCad(a.avg)})
+                            </div>
+                          </div>
+                          <strong style={{ color: '#b91c1c', fontVariantNumeric: 'tabular-nums', fontSize: '0.92rem' }}>
+                            {formatCad(a.amount)}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {transactions.length > 0 && (
           <>
             <button
