@@ -927,14 +927,33 @@ export default function App() {
           persistRules(autoRules.filter((r) => r.id !== id));
         };
 
-        const applyRulesToTransactions = () => {
-          if (autoRules.length === 0 || activeTransactions.length === 0) return;
-          setTransactions((prev) =>
-            prev.map((tx) => {
-              const desc = (tx.description || '').toLowerCase();
-              const matched = autoRules.find((r) => desc.includes(r.keyword.toLowerCase()));
-              return matched ? { ...tx, category: matched.category } : tx;
-            })
+        const applyRulesToTransactions = async () => {
+          if (autoRules.length === 0 || transactions.length === 0) return;
+          const norm = (s: string) =>
+            s
+              .toLowerCase()
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .trim();
+          let updatedCount = 0;
+          const nextTransactions = transactions.map((tx) => {
+            const desc = norm(tx.description || '');
+            const matched = autoRules.find((r) => {
+              const kw = norm(r.keyword || '');
+              return kw.length > 0 && desc.includes(kw);
+            });
+            if (matched && tx.category !== matched.category) {
+              updatedCount += 1;
+              return { ...tx, category: matched.category };
+            }
+            return tx;
+          });
+          setTransactions(nextTransactions);
+          await saveTransactions(nextTransactions);
+          setStatus(
+            updatedCount > 0
+              ? `${updatedCount} transaction(s) mise(s) à jour selon vos ${autoRules.length} règle(s) et enregistrée(s) dans IndexedDB.`
+              : `Aucune transaction supplémentaire à modifier (${autoRules.length} règle(s) vérifiée(s)).`
           );
         };
 
@@ -962,7 +981,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={applyRulesToTransactions}
-                  disabled={autoRules.length === 0 || activeTransactions.length === 0}
+                  disabled={autoRules.length === 0 || transactions.length === 0}
                   style={{
                     padding: '0.4rem 0.75rem',
                     borderRadius: '6px',
