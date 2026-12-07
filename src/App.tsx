@@ -887,7 +887,7 @@ export default function App() {
             'Alimentation',
             'Transport',
             'Logement',
-            'Loisirs',
+            'Dépenses personnelle',
             'Santé',
             'Abonnements',
             'Paiement crédit',

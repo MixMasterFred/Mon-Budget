@@ -164,7 +164,7 @@ function mapCibcCategory(rawLine: string, description: string, isPayment: boolea
     lower.includes('divertissement') ||
     lower.includes('villemure')
   ) {
-    return 'Loisirs';
+    return 'Dépenses personnelle';
   }
 
   return 'À vérifier';

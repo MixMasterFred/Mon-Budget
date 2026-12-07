@@ -20,7 +20,7 @@ export const OFFICIAL_CATEGORIES = [
   'Logement',
   'Essence',
   'Garage',
-  'Loisirs',
+  'Dépenses personnelle',
   'Internet',
   'Cellulaire',
   'Rénovations',
@@ -39,7 +39,7 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
 };
 
 export function migrateCategoryName(category: string): string {
-  if (category && String(category).trim().toLowerCase() === 'loisir') return 'Dépenses personnelle';
+  if (category && ['loisir', 'loisirs'].includes(String(category).trim().toLowerCase())) return 'Dépenses personnelle';
   const mapped = LEGACY_CATEGORY_MAP[category] ?? category;
   return (OFFICIAL_CATEGORIES as readonly string[]).includes(mapped) ? mapped : 'À vérifier';
 }
@@ -58,7 +58,7 @@ const DEFAULT_BUDGETS: CategoryBudget[] = [
   { category: 'Logement', monthlyLimit: 1400 },
   { category: 'Essence', monthlyLimit: 0 },
   { category: 'Garage', monthlyLimit: 0 },
-  { category: 'Loisirs', monthlyLimit: 150 },
+  { category: 'Dépenses personnelle', monthlyLimit: 150 },
   { category: 'Internet', monthlyLimit: 0 },
   { category: 'Cellulaire', monthlyLimit: 0 },
   { category: 'Rénovations', monthlyLimit: 0 },
