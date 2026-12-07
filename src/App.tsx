@@ -390,6 +390,8 @@ export default function App() {
   }, [transactions, budgets, summaryByCategory]);
   const [selectedEvolutionCat, setSelectedEvolutionCat] = useState<string>('ALL');
   const [chartMode, setChartMode] = useState<'bars' | 'line'>('bars');
+  const [compareMonthA, setCompareMonthA] = useState<string>('');
+  const [compareMonthB, setCompareMonthB] = useState<string>('');
 
   const topMerchants = useMemo(() => {
     const map = new Map<string, { description: string; count: number; totalSpent: number }>();
@@ -642,6 +644,190 @@ export default function App() {
                   })}
                 </div>
               )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {categoryEvolution.months.length >= 2 && (() => {
+        const months = categoryEvolution.months;
+        const defaultA = months[Math.max(0, months.length - 2)];
+        const defaultB = months[months.length - 1];
+        const monthA = months.includes(compareMonthA) ? compareMonthA : defaultA;
+        const monthB = months.includes(compareMonthB) ? compareMonthB : defaultB;
+        const idxA = months.indexOf(monthA);
+        const idxB = months.indexOf(monthB);
+
+        const rows = categoryEvolution.rows.map((r) => {
+          const valA = idxA >= 0 ? (r.values[idxA] ?? 0) : 0;
+          const valB = idxB >= 0 ? (r.values[idxB] ?? 0) : 0;
+          const diffCad = valB - valA;
+          const diffPct = valA > 0 ? ((valB - valA) / valA) * 100 : null;
+          return {
+            category: r.category,
+            valA,
+            valB,
+            diffCad,
+            diffPct,
+          };
+        });
+
+        const totalA = rows.reduce((s, x) => s + x.valA, 0);
+        const totalB = rows.reduce((s, x) => s + x.valB, 0);
+        const totalDiffCad = totalB - totalA;
+        const totalDiffPct = totalA > 0 ? ((totalB - totalA) / totalA) * 100 : null;
+
+        const formatSignedCad = (n: number) =>
+          `${n > 0 ? '+' : n < 0 ? '-' : ''}${formatCad(Math.abs(n))}`;
+
+        const formatSignedPct = (pct: number | null) => {
+          if (pct === null || Number.isNaN(pct)) return '—';
+          return `${pct > 0 ? '+' : pct < 0 ? '-' : ''}${Math.abs(pct).toFixed(1)} %`;
+        };
+
+        const getDiffColor = (diff: number) =>
+          diff > 0 ? '#dc2626' : diff < 0 ? '#16a34a' : '#475569';
+
+        return (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '1rem',
+                background: '#fff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                <h2 style={{ margin: 0 }}>Comparaison période contre période</h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem' }}>
+                    <span>Base (A) :</span>
+                    <select
+                      value={monthA}
+                      onChange={(e) => setCompareMonthA(e.target.value)}
+                      style={{ padding: '0.25rem 0.45rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    >
+                      {months.map((m) => (
+                        <option key={m} value={m}>
+                          {formatMonthLabel(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem' }}>
+                    <span>Comparé (B) :</span>
+                    <select
+                      value={monthB}
+                      onChange={(e) => setCompareMonthB(e.target.value)}
+                      style={{ padding: '0.25rem 0.45rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    >
+                      {months.map((m) => (
+                        <option key={m} value={m}>
+                          {formatMonthLabel(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                      <th style={{ padding: '0.5rem' }}>Catégorie</th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        {formatMonthLabel(monthA)}
+                      </th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        {formatMonthLabel(monthB)}
+                      </th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        Écart (CAD)
+                      </th>
+                      <th style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        Variation (%)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.category} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '0.5rem', fontWeight: 500 }}>{row.category}</td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                          {formatCad(row.valA)}
+                        </td>
+                        <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                          {formatCad(row.valB)}
+                        </td>
+                        <td
+                          style={{
+                            padding: '0.5rem',
+                            textAlign: 'right',
+                            fontVariantNumeric: 'tabular-nums',
+                            fontWeight: 600,
+                            color: getDiffColor(row.diffCad),
+                          }}
+                        >
+                          {formatSignedCad(row.diffCad)}
+                        </td>
+                        <td
+                          style={{
+                            padding: '0.5rem',
+                            textAlign: 'right',
+                            fontVariantNumeric: 'tabular-nums',
+                            fontWeight: 600,
+                            color: getDiffColor(row.diffCad),
+                          }}
+                        >
+                          {formatSignedPct(row.diffPct)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{ borderTop: '2px solid #cbd5e1', fontWeight: 700, background: '#f8fafc' }}>
+                      <td style={{ padding: '0.5rem' }}>Total</td>
+                      <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        {formatCad(totalA)}
+                      </td>
+                      <td style={{ padding: '0.5rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        {formatCad(totalB)}
+                      </td>
+                      <td
+                        style={{
+                          padding: '0.5rem',
+                          textAlign: 'right',
+                          fontVariantNumeric: 'tabular-nums',
+                          color: getDiffColor(totalDiffCad),
+                        }}
+                      >
+                        {formatSignedCad(totalDiffCad)}
+                      </td>
+                      <td
+                        style={{
+                          padding: '0.5rem',
+                          textAlign: 'right',
+                          fontVariantNumeric: 'tabular-nums',
+                          color: getDiffColor(totalDiffCad),
+                        }}
+                      >
+                        {formatSignedPct(totalDiffPct)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           </section>
         );
