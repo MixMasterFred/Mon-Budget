@@ -257,10 +257,17 @@ export default function App() {
     setStatus('Toutes les transactions locales ont été effacées (vos règles apprises sont conservées).');
   }
 
+  const isCreditCat = (cat?: string) =>
+    (cat || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '') === 'paiement credit';
+
   const totalExpenses = useMemo(
     () =>
       transactions
-        .filter((t) => t.amount < 0)
+        .filter((t) => t.amount < 0 && !isCreditCat(t.category))
         .reduce((sum, t) => sum + Math.abs(t.amount), 0),
     [transactions]
   );
@@ -268,7 +275,7 @@ export default function App() {
   const totalDeposits = useMemo(
     () =>
       transactions
-        .filter((t) => t.amount > 0)
+        .filter((t) => t.amount > 0 && !isCreditCat(t.category))
         .reduce((sum, t) => sum + t.amount, 0),
     [transactions]
   );
