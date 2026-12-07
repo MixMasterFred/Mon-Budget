@@ -117,7 +117,7 @@ function formatMonthLabel(monthKey: string): string {
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-  const toggleAllSections = (collapse: boolean) => setCollapsedSections({ summary: collapse, merchants: collapse, statements: collapse, transactions: collapse });
+  const toggleAllSections = (collapse: boolean) => setCollapsedSections({ summary: collapse, merchants: collapse, statements: collapse, evolution: collapse, transactions: collapse });
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const toggleMonth = (m: string) => setCollapsedMonths((prev) => ({ ...prev, [m]: !prev[m] }));
   const toggleSection = (key: string) => setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
