@@ -667,6 +667,16 @@ export default function App() {
           }
         };
 
+        const persistRules = (next: Array<{ id: string; keyword: string; category: string }>) => {
+          setAutoRules(next);
+          try {
+            localStorage.setItem('budget_auto_category_rules_v1', JSON.stringify(next));
+          } catch {
+            // ignore storage quota errors
+          }
+        };
+
+
         const handleAddRule = (e: React.FormEvent) => {
           e.preventDefault();
           const kw = ruleKeyword.trim();
@@ -1216,14 +1226,6 @@ export default function App() {
           ])
         ).filter(Boolean);
 
-        const persistRules = (next: Array<{ id: string; keyword: string; category: string }>) => {
-          setAutoRules(next);
-          try {
-            localStorage.setItem('budget_auto_category_rules_v1', JSON.stringify(next));
-          } catch {
-            // ignore storage quota errors
-          }
-        };
 
 
 
