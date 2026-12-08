@@ -48,8 +48,37 @@ const MONTH_MAP: Record<string, string> = {
   dec: '12',
 };
 
+const MONTHS_RE =
+  '(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*';
+
+const TX_STARTS = [
+  'depot auto',
+  'depot de paie',
+  'depot',
+  'versement par banque en direct',
+  'versement sur hypotheque',
+  'versement',
+  'achat interac sans contact',
+  'achat interac',
+  'achat',
+  'paiement divers',
+  'paiement',
+  'assurance vie',
+  'assurance',
+  'televirement',
+  'televersement',
+  'pret',
+  'frais mensuels',
+  'frais',
+  'retrait',
+];
+
 function stripAccents(str: string): string {
   return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function normalizeSpaces(str: string): string {
+  return str.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function normalizeMerchantKey(description: string): string {
@@ -64,81 +93,163 @@ export function normalizeMerchantKey(description: string): string {
   return cleaned || description.toUpperCase().trim();
 }
 
-function parseFrenchDayMonth(line: string, fallbackYear = '2026'): string | null {
-  const clean = stripAccents(line.toLowerCase())
-    .replace(/[|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const match = clean.match(
-    /\b(\d{1,2})\s+(janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b/
-  );
-  if (!match) return null;
-
-  const day = match[1].padStart(2, '0');
-  const month = MONTH_MAP[match[2]];
-  if (!month) return null;
-
-  return `${fallbackYear}-${month}-${day}`;
+function getMonthCode(rawMonth: string): string | undefined {
+  const clean = stripAccents(rawMonth.toLowerCase()).replace(/[^a-z]/g, '');
+  return MONTH_MAP[clean] || MONTH_MAP[clean.slice(0, 4)] || MONTH_MAP[clean.slice(0, 3)];
 }
 
-// Montant décimal valide (ex: 250,00 ou 1 250,00) sans absorber un chiffre collé à une lettre
-const DECIMAL_AMOUNT_PATTERN =
-  '(?:\\d{1,3}(?:[\\s\\u00a0]\\d{3})*\\d|\\d{1,3})[.,]\\d{2}(?!\\d)';
+function detectStatementYear(lines: PdfLineItem[], fileName?: string): string {
+  for (const item of lines) {
+    const raw = stripAccents(normalizeSpaces((item?.text || '').toLowerCase()));
+    const period = raw.match(
+      new RegExp(
+        `\\bdu\\s+\\d{1,2}\\s+${MONTHS_RE}\\s+(20\\d{2})\\s+au\\s+\\d{1,2}\\s+${MONTHS_RE}\\s+(20\\d{2})\\b`
+      )
+    );
+    if (period) return period[2];
+  }
 
-const DECIMAL_AMOUNT_REGEX = new RegExp(
-  `(?:^|[^a-zA-Zéèêàùç0-9\\s\\u00a0.,#-])(${DECIMAL_AMOUNT_PATTERN})|(?:^|[\\s\\u00a0])(${DECIMAL_AMOUNT_PATTERN})`,
-  'g'
-);
+  if (fileName) {
+    const m = fileName.match(/\b(20\d{2})[-_]\d{2}[-_]\d{2}\b/);
+    if (m) return m[1];
+  }
+
+  return '2026';
+}
+
+function statementHasJanuary(lines: PdfLineItem[]): boolean {
+  return lines.some((l) =>
+    /\b\d{1,2}\s*(?:janv|jan)[a-z]*\b/i.test(
+      stripAccents(normalizeSpaces((l?.text || '').toLowerCase()))
+    )
+  );
+}
+
+function resolveYear(month: string, statementYear: string, hasJan: boolean): string {
+  const y = Number.parseInt(statementYear, 10) || 2026;
+  const m = Number.parseInt(month, 10);
+  if (hasJan && m === 12) return String(y - 1);
+  return String(y);
+}
+
+function parseDateFromText(line: string, statementYear: string, hasJan: boolean): string | null {
+  const clean = stripAccents(normalizeSpaces(line.toLowerCase()))
+    .replace(/[|]/g, ' ')
+    .replace(/_+/g, ' ')
+    .trim();
+
+  const iso = clean.match(/\b(20\d{2})[-/](\d{2})[-/](\d{2})\b/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+
+  const fullNum = clean.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (fullNum) {
+    return `${fullNum[3]}-${fullNum[2].padStart(2, '0')}-${fullNum[1].padStart(2, '0')}`;
+  }
+
+  const fr = clean.match(
+    new RegExp(
+      `(?:^|[^\\d\\w])([12]?\\d|3[01])\\s*(${MONTHS_RE})\\.?(?:\\s+(20\\d{2}))?(?=$|[^a-z])`
+    )
+  );
+  if (fr) {
+    const dayNum = Number.parseInt(fr[1], 10);
+    const month = getMonthCode(fr[2]);
+    if (month && dayNum >= 1 && dayNum <= 31) {
+      const year = fr[3] || resolveYear(month, statementYear, hasJan);
+      return `${year}-${month}-${String(dayNum).padStart(2, '0')}`;
+    }
+  }
+
+  return null;
+}
+
+function detectDate(
+  item: PdfLineItem,
+  rawText: string,
+  pendingDescriptions: string[],
+  statementYear: string,
+  hasJan: boolean
+): string | null {
+  const d1 = parseDateFromText(rawText, statementYear, hasJan);
+  if (d1) return d1;
+
+  if (item?.tokens && item.tokens.length > 0) {
+    const joined = [...item.tokens]
+      .sort((a, b) => a.x - b.x)
+      .map((t) => t.str)
+      .join(' ');
+    const d2 = parseDateFromText(joined, statementYear, hasJan);
+    if (d2) return d2;
+  }
+
+  for (let i = pendingDescriptions.length - 1; i >= 0; i -= 1) {
+    const d3 = parseDateFromText(pendingDescriptions[i], statementYear, hasJan);
+    if (d3) return d3;
+  }
+
+  return null;
+}
+
+// Capture un montant décimal avec séparateurs de milliers valides (espace ou point uniquement entre chiffres)
+const AMOUNT_TOKEN_RE = /(?:^|[^\dA-Za-zÀ-ÿ])(\d{1,3}(?:[ .]\d{3})*|\d{4,6})[.,](\d{2})(?!\d)/g;
 
 function cleanRbcLine(text: string): string {
-  return text
+  return normalizeSpaces(text)
     .replace(/\brbpda[a-z0-9_ -]+/gi, ' ')
     .replace(/\bbanque royale du canada\b/gi, ' ')
     .replace(/\bc\.?p\.?\s*6011\s*station\s*a\b/gi, ' ')
     .replace(/\bmontreal\s*qc\s*h3c\s*3b8\b/gi, ' ')
     .replace(/\breleve de votre compte(?:\s+forfait bancaire personnel rbc)?\b/gi, ' ')
     .replace(/\bforfait bancaire personnel rbc\b/gi, ' ')
-    .replace(/\bdu\s+\d{1,2}\s+[a-z]+\s+\d{4}\s+au\s+\d{1,2}\s+[a-z]+\s+\d{4}\b/gi, ' ')
-    .replace(/\b\d+\s+de\s+\d+\b/gi, ' ')
-    // Nettoie les fragments d'en-têtes de colonnes glissés dans le texte
-    .replace(/\bdate\s+description\s+retraits\s*\([^)]*\)\s*depots\s*\([^)]*\)\s*solde\s*\([^)]*\)/gi, ' ')
-    // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192)
-    .replace(/([a-zA-Zéèêàùç])-(\d{3,6})\b/g, '$1 -$2')
-    // Garde un chiffre final collé à des lettres (ex: CANBCHW5) attaché au code et le sépare du montant
-    .replace(/([a-zA-Zéèêàùç]{2,}\d)\s*(?=\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g, '$1 ')
-    // Si un chiffre isolé (1 à 2 chiffres) précède immédiatement un montant décimal après une lettre/espace (ex: CANBCHW 5 250,00), le rattache au mot précédent
     .replace(
-      /([a-zA-Zéèêàùç]{2,})[\s\u00a0]+(\d{1,2})[\s\u00a0]+(?=\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g,
-      '$1$2 '
+      new RegExp(
+        `\\bdu\\s+\\d{1,2}\\s+${MONTHS_RE}\\s+\\d{4}\\s+au\\s+\\d{1,2}\\s+${MONTHS_RE}\\s+\\d{4}\\b`,
+        'gi'
+      ),
+      ' '
     )
+    .replace(/\b\d+\s+de\s+\d+\b/gi, ' ')
+    .replace(
+      /\bdate\s+description\s+retraits\s*\([^)]*\)\s*depots\s*\([^)]*\)\s*solde\s*\([^)]*\)/gi,
+      ' '
+    )
+    .replace(/([A-Za-zÀ-ÿ])-(\d{3,6})\b/g, '$1 -$2')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 function cleanDescriptionPrefixes(desc: string): string {
-  return desc
-    // Retire un préfixe de numéro de ligne/colonne isolé suivi d'un jour du mois ou d'un mot-clé de transaction
-    .replace(
-      /^(?:\d+\s+){1,2}(?=\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b)/i,
-      ''
-    )
-    .replace(
-      /^(?:\d+\s+){1,2}(?=(?:depot|retrait|achat|versement|virement|frais|paie)\b)/i,
-      ''
-    )
-    .replace(
-      /^\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\s+/i,
-      ''
-    )
-    .replace(/\s+/g, ' ')
-    .trim();
+  let out = normalizeSpaces(desc);
+  out = out.replace(
+    new RegExp(`^(?:\\d+\\s+){1,2}(?=([12]?\\d|3[01])\\s*${MONTHS_RE}\\b)`, 'i'),
+    ''
+  );
+  out = out.replace(
+    new RegExp(`^([12]?\\d|3[01])\\s*${MONTHS_RE}\\.?\\s*(?:20\\d{2})?\\s*[_\\-:]*\\s*`, 'i'),
+    ''
+  );
+  // Retire une lettre isolée collée en début de ligne avant un mot-clé de transaction (ex: "e Dépôt auto...")
+  out = out.replace(
+    /^[A-Za-zÀ-ÿ]\s+(?=(?:D[ée]p[ôo]t|Versement|Achat|Paiement|Assurance|T[ée]l[ée]virement|Pr[êe]t|Frais|Retrait)\b)/i,
+    ''
+  );
+  out = out.replace(/\s+[_=:]+\s*$/g, '');
+  out = out.replace(/\s+\d{1,2}\s*$/g, '');
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function startsWithTransactionKeyword(text: string): boolean {
+  const lower = stripAccents(normalizeSpaces(text.toLowerCase()));
+  const strippedPrefix = lower
+    .replace(/^(?:\d+\s+){1,2}/, '')
+    .replace(/^[a-z]\s+/, '');
+  return TX_STARTS.some((kw) => strippedPrefix.startsWith(`${kw} `) || strippedPrefix === kw);
 }
 
 function isIgnoredLine(line: string): boolean {
-  const norm = stripAccents(line.toLowerCase()).trim();
+  const norm = stripAccents(normalizeSpaces(line.toLowerCase()));
   if (!norm) return true;
-  if (
+  return (
     norm.includes("solde d'ouverture") ||
     norm.includes('solde de cloture') ||
     norm.includes('total des depots') ||
@@ -149,62 +260,63 @@ function isIgnoredLine(line: string): boolean {
     norm.includes('cyberfraude') ||
     norm.includes("numero d'inscription tps") ||
     norm.startsWith('date ')
-  ) {
-    return true;
-  }
-  return false;
+  );
 }
 
 function parseAmountString(raw: string): number | null {
-  const normalized = raw
-    .replace(/^[^\d]+/, '')
-    .replace(/[\s\u00a0]/g, '')
-    .replace(',', '.');
+  const cleaned = normalizeSpaces(raw).replace(/^[^\d]+/, '');
+  const normalized = cleaned.replace(/[ .]+(?=\d{3}(?:[.,]\d{2})?$)/g, '').replace(',', '.');
   const num = Number.parseFloat(normalized);
   if (!Number.isFinite(num) || num >= 250000) return null;
   return num;
 }
 
 function extractDecimalAmounts(text: string): number[] {
-  const cleanedLine = cleanRbcLine(text);
-  const matches = cleanedLine.match(DECIMAL_AMOUNT_REGEX);
-  if (!matches) return [];
-
+  const cleaned = cleanRbcLine(text);
   const values: number[] = [];
-  for (const m of matches) {
-    const val = parseAmountString(m);
-    if (val !== null) {
-      values.push(val);
-    }
+  const re = new RegExp(AMOUNT_TOKEN_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(cleaned)) !== null) {
+    const intPart = match[1];
+    const decPart = match[2];
+    const val = parseAmountString(`${intPart}.${decPart}`);
+    if (val !== null) values.push(val);
   }
   return values;
 }
 
-function cleanAmountTokenString(rawToken: string): string {
-  const cleaned = cleanRbcLine(rawToken.trim());
-  const match = cleaned.match(DECIMAL_AMOUNT_REGEX);
-  if (match && match[0]) {
-    return match[0].trim();
-  }
-  return cleaned;
+function stripAmountsFromText(text: string): string {
+  return cleanRbcLine(text).replace(new RegExp(AMOUNT_TOKEN_RE.source, 'g'), ' ');
 }
 
 function extractAmountFromTokens(tokens?: PdfTokenItem[]): number | null {
   if (!tokens || tokens.length === 0) return null;
+  const sorted = [...tokens].sort((a, b) => a.x - b.x);
+  const mergedParts: { x: number; str: string }[] = [];
 
-  const amountTokens: { x: number; value: number }[] = [];
-  for (const tok of tokens) {
-    const str = cleanAmountTokenString(tok.str);
-    if (!/^\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}$/.test(str)) continue;
-    const val = parseAmountString(str);
-    if (val !== null) {
-      amountTokens.push({ x: tok.x, value: val });
+  for (let idx = 0; idx < sorted.length; idx += 1) {
+    const cur = normalizeSpaces(sorted[idx].str);
+    const next = idx + 1 < sorted.length ? normalizeSpaces(sorted[idx + 1].str) : '';
+
+    if (/^\d{1,3}$/.test(cur) && /^\d{3}[.,]\d{2}$/.test(next)) {
+      mergedParts.push({ x: sorted[idx].x, str: `${cur} ${next}` });
+      idx += 1;
+      continue;
     }
+
+    mergedParts.push({ x: sorted[idx].x, str: cur });
   }
 
-  if (amountTokens.length === 0) return null;
-  amountTokens.sort((a, b) => a.x - b.x);
-  return amountTokens[0].value;
+  const found: { x: number; value: number }[] = [];
+  for (const part of mergedParts) {
+    if (!/^(?:\d{1,3}(?:[ .]\d{3})*|\d{4,6})[.,]\d{2}$/.test(part.str)) continue;
+    const val = parseAmountString(part.str);
+    if (val !== null) found.push({ x: part.x, value: val });
+  }
+
+  if (found.length === 0) return null;
+  found.sort((a, b) => a.x - b.x);
+  return found[0].value;
 }
 
 function guessDefaultCategory(description: string, amount: number): string {
@@ -219,76 +331,106 @@ function guessDefaultCategory(description: string, amount: number): string {
   return 'À vérifier';
 }
 
+function buildTransaction(
+  id: string,
+  date: string,
+  rawDesc: string,
+  txAmount: number,
+  batchId?: string,
+  fileName?: string
+): Transaction | null {
+  const fullDesc = cleanDescriptionPrefixes(rawDesc);
+  if (!fullDesc) return null;
+
+  const descLower = stripAccents(fullDesc.toLowerCase());
+  const isExplicitDeposit =
+    descLower.includes('paiement facture c3r') ||
+    descLower.includes('facture c3r') ||
+    descLower.includes('depot') ||
+    descLower.includes('remb') ||
+    descLower.includes('virement par banque en direct') ||
+    descLower.includes('paie');
+
+  const isExpense =
+    !isExplicitDeposit &&
+    (descLower.includes('paypal') ||
+      descLower.includes('paiement') ||
+      descLower.includes('achat') ||
+      descLower.includes('retrait') ||
+      descLower.includes('versement') ||
+      descLower.includes('assurance') ||
+      descLower.includes('pret') ||
+      descLower.includes('frais') ||
+      descLower.includes('televirement') ||
+      descLower.includes('televersement'));
+
+  const signedAmount = isExplicitDeposit || !isExpense ? Math.abs(txAmount) : -Math.abs(txAmount);
+
+  return {
+    id,
+    date,
+    description: fullDesc,
+    merchantKey: normalizeMerchantKey(fullDesc),
+    amount: isExpense ? -Math.abs(txAmount) : Math.abs(txAmount),
+    category: guessDefaultCategory(fullDesc, signedAmount),
+    sourceBatchId: batchId,
+    sourceFileName: fileName,
+  };
+}
+
 export function parseRbcTransactions(
   lines: PdfLineItem[],
   batchId?: string,
   fileName?: string
 ): Transaction[] {
   const results: Transaction[] = [];
-  let currentDate = '2026-06-15';
+  const statementYear = detectStatementYear(lines, fileName);
+  const hasJan = statementHasJanuary(lines);
+  let currentDate = `${resolveYear('12', statementYear, hasJan)}-12-15`;
   let pendingDescriptions: string[] = [];
 
   for (let i = 0; i < lines.length; i += 1) {
     const item = lines[i];
-    const rawText = cleanRbcLine((item?.text ?? '').replace(/\s+/g, ' ').trim());
+    const rawText = cleanRbcLine(item?.text || '');
     if (!rawText) continue;
 
-    const lowerNoAccent = stripAccents(rawText.toLowerCase());
-    if (lowerNoAccent.includes('renseignements importants sur votre compte')) {
+    if (stripAccents(rawText.toLowerCase()).includes('renseignements importants sur votre compte')) {
       break;
     }
+    if (isIgnoredLine(rawText)) continue;
 
-    if (isIgnoredLine(rawText)) {
-      continue;
-    }
-
-    const detectedDate = parseFrenchDayMonth(rawText);
+    const detectedDate = detectDate(item, rawText, pendingDescriptions, statementYear, hasJan);
     if (detectedDate) {
       currentDate = detectedDate;
     }
 
     const tokenAmount = extractAmountFromTokens(item?.tokens);
     const amounts = extractDecimalAmounts(rawText);
-    const textNoAmounts = cleanDescriptionPrefixes(
-      rawText
-        .replace(DECIMAL_AMOUNT_REGEX, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-    );
+    const textNoAmounts = cleanDescriptionPrefixes(stripAmountsFromText(rawText));
 
     if (tokenAmount === null && amounts.length === 0) {
       if (textNoAmounts && !isIgnoredLine(textNoAmounts)) {
+        if (startsWithTransactionKeyword(textNoAmounts) && pendingDescriptions.length > 0) {
+          pendingDescriptions = [];
+        }
         pendingDescriptions.push(textNoAmounts);
       }
       continue;
     }
 
-    const fullDesc = cleanDescriptionPrefixes(
-      [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim()
-    );
-    pendingDescriptions = [];
-    if (!fullDesc) continue;
-
-    const descLower = stripAccents(fullDesc.toLowerCase());
+    const combinedRaw = [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim();
     const txAmount = tokenAmount ?? amounts[0];
-    const isDeposit =
-      descLower.includes('depot') ||
-      descLower.includes('remb') ||
-      descLower.includes('virement par banque en direct') ||
-      descLower.includes('paie');
+    pendingDescriptions = [];
 
-    const signedAmount = isDeposit ? Math.abs(txAmount) : -Math.abs(txAmount);
-
-    results.push({
-      id: `${batchId ?? 'rbc'}-${currentDate}-${i}-${Math.abs(signedAmount).toFixed(2)}`,
-      date: currentDate,
-      description: fullDesc,
-      merchantKey: normalizeMerchantKey(fullDesc),
-      amount: signedAmount,
-      category: guessDefaultCategory(fullDesc, signedAmount),
-      sourceBatchId: batchId,
-      sourceFileName: fileName,
-    });
+    const tx = buildTransaction(
+      `${batchId || 'rbc'}-${currentDate}-${i}-${Math.abs(txAmount).toFixed(2)}`,
+      currentDate,
+      combinedRaw,
+      txAmount,
+      batchId,
+      fileName
+    );
+    if (tx) results.push(tx);
   }
 
   return results;
