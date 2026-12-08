@@ -105,7 +105,7 @@ function cleanRbcLine(text: string): string {
     .replace(/\bdate\s+description\s+retraits\s*\([^)]*\)\s*depots\s*\([^)]*\)\s*solde\s*\([^)]*\)/gi, ' ')
     // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192)
     .replace(/([a-zA-Zéèêàùç])-(\d{3,6})\b/g, '$1 -$2')
-    // Garde un chiffre final collé à des lettres (ex: CANBCHW5) attaché au code et le sépare du montant (ex: CANBCHW5250,00 -> CANBCHW5 250,00)
+    // Garde un chiffre final collé à des lettres (ex: CANBCHW5) attaché au code et le sépare du montant
     .replace(/([a-zA-Zéèêàùç]{2,}\d)\s*(?=\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g, '$1 ')
     // Si un chiffre isolé (1 à 2 chiffres) précède immédiatement un montant décimal après une lettre/espace (ex: CANBCHW 5 250,00), le rattache au mot précédent
     .replace(
@@ -119,9 +119,18 @@ function cleanRbcLine(text: string): string {
 function cleanDescriptionPrefixes(desc: string): string {
   return desc
     // Retire un préfixe de numéro de ligne/colonne isolé suivi d'un jour du mois ou d'un mot-clé de transaction
-    .replace(/^(?:\d+\s+){1,2}(?=\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b)/i, '')
-    .replace(/^(?:\d+\s+){1,2}(?=(?:depot|retrait|achat|versement|virement|frais|paie)\b)/i, '')
-    .replace(/^\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\s+/i, '')
+    .replace(
+      /^(?:\d+\s+){1,2}(?=\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b)/i,
+      ''
+    )
+    .replace(
+      /^(?:\d+\s+){1,2}(?=(?:depot|retrait|achat|versement|virement|frais|paie)\b)/i,
+      ''
+    )
+    .replace(
+      /^\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\s+/i,
+      ''
+    )
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -171,12 +180,21 @@ function extractDecimalAmounts(text: string): number[] {
   return values;
 }
 
+function cleanAmountTokenString(rawToken: string): string {
+  const cleaned = cleanRbcLine(rawToken.trim());
+  const match = cleaned.match(DECIMAL_AMOUNT_REGEX);
+  if (match && match[0]) {
+    return match[0].trim();
+  }
+  return cleaned;
+}
+
 function extractAmountFromTokens(tokens?: PdfTokenItem[]): number | null {
   if (!tokens || tokens.length === 0) return null;
 
   const amountTokens: { x: number; value: number }[] = [];
   for (const tok of tokens) {
-    const str = tok.str.trim();
+    const str = cleanAmountTokenString(tok.str);
     if (!/^\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}$/.test(str)) continue;
     const val = parseAmountString(str);
     if (val !== null) {
