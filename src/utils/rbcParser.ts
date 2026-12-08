@@ -9,11 +9,17 @@ export interface Transaction {
   sourceFileName?: string;
 }
 
+export interface PdfTokenItem {
+  x: number;
+  str: string;
+}
+
 export interface PdfLineItem {
   text: string;
   page?: number;
   y?: number;
   x?: number;
+  tokens?: PdfTokenItem[];
 }
 
 const MONTH_MAP: Record<string, string> = {
@@ -86,8 +92,10 @@ function cleanRbcLine(text: string): string {
     .replace(/\bforfait bancaire personnel rbc\b/gi, ' ')
     .replace(/\bdu\s+\d{1,2}\s+[a-z]+\s+\d{4}\s+au\s+\d{1,2}\s+[a-z]+\s+\d{4}\b/gi, ' ')
     .replace(/\b\d+\s+de\s+\d+\b/gi, ' ')
-    // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192) pour ne pas le coller au montant suivant
+    // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192)
     .replace(/([a-zA-Zéèêàùç])-(\d{3,6})\b/g, '$1 -$2')
+    // Évite qu'un chiffre collé à une lettre juste avant un montant (ex: CANBCHW5 250,00) ne soit fusionné comme millier
+    .replace(/([a-zA-Zéèêàùç]\d)(?=\s+\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g, '$1 ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -112,20 +120,46 @@ function isIgnoredLine(line: string): boolean {
   return false;
 }
 
-const DECIMAL_AMOUNT_REGEX = /(?<![\d#-])\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d)/g;
+// Capture un montant valide sans absorber un chiffre collé à une lettre ou un préfixe non numérique
+const DECIMAL_AMOUNT_REGEX =
+  /(?:^|[^a-zA-Zéèêàùç\d\s\u00a0.,#-])\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d)|(?:^|[\s\u00a0])\d{1,3}[.,]\d{2}(?!\d)/g;
 
 function extractDecimalAmounts(text: string): number[] {
-  const matches = text.match(DECIMAL_AMOUNT_REGEX);
+  const cleanedLine = cleanRbcLine(text);
+  const matches = cleanedLine.match(DECIMAL_AMOUNT_REGEX);
   if (!matches) return [];
 
   const values: number[] = [];
   for (const m of matches) {
-    const num = Number.parseFloat(m.replace(/[\s\u00a0]/g, '').replace(',', '.'));
+    const cleaned = m
+      .replace(/^[^\d]+/, '')
+      .replace(/[\s\u00a0]/g, '')
+      .replace(',', '.');
+    const num = Number.parseFloat(cleaned);
     if (Number.isFinite(num) && num < 250000) {
       values.push(num);
     }
   }
   return values;
+}
+
+function extractAmountFromTokens(tokens?: PdfTokenItem[]): number | null {
+  if (!tokens || tokens.length === 0) return null;
+
+  const amountTokens: { x: number; value: number }[] = [];
+  for (const tok of tokens) {
+    const str = tok.str.trim();
+    if (!/^\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}$/.test(str)) continue;
+    const val = Number.parseFloat(str.replace(/[\s\u00a0]/g, '').replace(',', '.'));
+    if (Number.isFinite(val) && val < 250000) {
+      amountTokens.push({ x: tok.x, value: val });
+    }
+  }
+
+  if (amountTokens.length === 0) return null;
+  amountTokens.sort((a, b) => a.x - b.x);
+  // Sur les relevés RBC, le premier montant à gauche est le montant de l'opération, le dernier à droite est souvent le solde
+  return amountTokens[0].value;
 }
 
 function guessDefaultCategory(description: string, amount: number): string {
@@ -150,7 +184,8 @@ export function parseRbcTransactions(
   let pendingDescriptions: string[] = [];
 
   for (let i = 0; i < lines.length; i += 1) {
-    const rawText = cleanRbcLine((lines[i]?.text ?? '').replace(/\s+/g, ' ').trim());
+    const item = lines[i];
+    const rawText = cleanRbcLine((item?.text ?? '').replace(/\s+/g, ' ').trim());
     if (!rawText) continue;
 
     const lowerNoAccent = stripAccents(rawText.toLowerCase());
@@ -167,13 +202,14 @@ export function parseRbcTransactions(
       currentDate = detectedDate;
     }
 
+    const tokenAmount = extractAmountFromTokens(item?.tokens);
     const amounts = extractDecimalAmounts(rawText);
     const textNoAmounts = rawText
       .replace(DECIMAL_AMOUNT_REGEX, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (amounts.length === 0) {
+    if (tokenAmount === null && amounts.length === 0) {
       if (textNoAmounts && !isIgnoredLine(textNoAmounts)) {
         pendingDescriptions.push(textNoAmounts);
       }
@@ -185,7 +221,7 @@ export function parseRbcTransactions(
     if (!fullDesc) continue;
 
     const descLower = stripAccents(fullDesc.toLowerCase());
-    const txAmount = amounts[0];
+    const txAmount = tokenAmount ?? amounts[0];
     const isDeposit =
       descLower.includes('depot') ||
       descLower.includes('remb') ||
