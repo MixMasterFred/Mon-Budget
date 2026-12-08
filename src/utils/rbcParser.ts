@@ -82,6 +82,15 @@ function parseFrenchDayMonth(line: string, fallbackYear = '2026'): string | null
   return `${fallbackYear}-${month}-${day}`;
 }
 
+// Montant décimal valide (ex: 250,00 ou 1 250,00) sans absorber un chiffre collé à une lettre
+const DECIMAL_AMOUNT_PATTERN =
+  '(?:\\d{1,3}(?:[\\s\\u00a0]\\d{3})*\\d|\\d{1,3})[.,]\\d{2}(?!\\d)';
+
+const DECIMAL_AMOUNT_REGEX = new RegExp(
+  `(?:^|[^a-zA-Zéèêàùç0-9\\s\\u00a0.,#-])(${DECIMAL_AMOUNT_PATTERN})|(?:^|[\\s\\u00a0])(${DECIMAL_AMOUNT_PATTERN})`,
+  'g'
+);
+
 function cleanRbcLine(text: string): string {
   return text
     .replace(/\brbpda[a-z0-9_ -]+/gi, ' ')
@@ -92,10 +101,27 @@ function cleanRbcLine(text: string): string {
     .replace(/\bforfait bancaire personnel rbc\b/gi, ' ')
     .replace(/\bdu\s+\d{1,2}\s+[a-z]+\s+\d{4}\s+au\s+\d{1,2}\s+[a-z]+\s+\d{4}\b/gi, ' ')
     .replace(/\b\d+\s+de\s+\d+\b/gi, ' ')
+    // Nettoie les fragments d'en-têtes de colonnes glissés dans le texte
+    .replace(/\bdate\s+description\s+retraits\s*\([^)]*\)\s*depots\s*\([^)]*\)\s*solde\s*\([^)]*\)/gi, ' ')
     // Sépare un code après tiret (ex: dépôt-4192 -> dépôt -4192)
     .replace(/([a-zA-Zéèêàùç])-(\d{3,6})\b/g, '$1 -$2')
-    // Évite qu'un chiffre collé à une lettre juste avant un montant (ex: CANBCHW5 250,00) ne soit fusionné comme millier
-    .replace(/([a-zA-Zéèêàùç]\d)(?=\s+\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g, '$1 ')
+    // Garde un chiffre final collé à des lettres (ex: CANBCHW5) attaché au code et le sépare du montant (ex: CANBCHW5250,00 -> CANBCHW5 250,00)
+    .replace(/([a-zA-Zéèêàùç]{2,}\d)\s*(?=\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g, '$1 ')
+    // Si un chiffre isolé (1 à 2 chiffres) précède immédiatement un montant décimal après une lettre/espace (ex: CANBCHW 5 250,00), le rattache au mot précédent
+    .replace(
+      /([a-zA-Zéèêàùç]{2,})[\s\u00a0]+(\d{1,2})[\s\u00a0]+(?=\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d))/g,
+      '$1$2 '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanDescriptionPrefixes(desc: string): string {
+  return desc
+    // Retire un préfixe de numéro de ligne/colonne isolé suivi d'un jour du mois ou d'un mot-clé de transaction
+    .replace(/^(?:\d+\s+){1,2}(?=\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\b)/i, '')
+    .replace(/^(?:\d+\s+){1,2}(?=(?:depot|retrait|achat|versement|virement|frais|paie)\b)/i, '')
+    .replace(/^\d{1,2}\s+(?:janv|jan|fevr|feb|mars|mar|avr|apr|mai|may|juin|jun|juil|jul|jlt|aout|aou|aug|sept|sep|oct|nov|dec)[a-z]*\s+/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -120,9 +146,15 @@ function isIgnoredLine(line: string): boolean {
   return false;
 }
 
-// Capture un montant valide sans absorber un chiffre collé à une lettre ou un préfixe non numérique
-const DECIMAL_AMOUNT_REGEX =
-  /(?:^|[^a-zA-Zéèêàùç\d\s\u00a0.,#-])\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}(?!\d)|(?:^|[\s\u00a0])\d{1,3}[.,]\d{2}(?!\d)/g;
+function parseAmountString(raw: string): number | null {
+  const normalized = raw
+    .replace(/^[^\d]+/, '')
+    .replace(/[\s\u00a0]/g, '')
+    .replace(',', '.');
+  const num = Number.parseFloat(normalized);
+  if (!Number.isFinite(num) || num >= 250000) return null;
+  return num;
+}
 
 function extractDecimalAmounts(text: string): number[] {
   const cleanedLine = cleanRbcLine(text);
@@ -131,13 +163,9 @@ function extractDecimalAmounts(text: string): number[] {
 
   const values: number[] = [];
   for (const m of matches) {
-    const cleaned = m
-      .replace(/^[^\d]+/, '')
-      .replace(/[\s\u00a0]/g, '')
-      .replace(',', '.');
-    const num = Number.parseFloat(cleaned);
-    if (Number.isFinite(num) && num < 250000) {
-      values.push(num);
+    const val = parseAmountString(m);
+    if (val !== null) {
+      values.push(val);
     }
   }
   return values;
@@ -150,15 +178,14 @@ function extractAmountFromTokens(tokens?: PdfTokenItem[]): number | null {
   for (const tok of tokens) {
     const str = tok.str.trim();
     if (!/^\d{1,3}(?:[\s\u00a0]\d{3})*[.,]\d{2}$/.test(str)) continue;
-    const val = Number.parseFloat(str.replace(/[\s\u00a0]/g, '').replace(',', '.'));
-    if (Number.isFinite(val) && val < 250000) {
+    const val = parseAmountString(str);
+    if (val !== null) {
       amountTokens.push({ x: tok.x, value: val });
     }
   }
 
   if (amountTokens.length === 0) return null;
   amountTokens.sort((a, b) => a.x - b.x);
-  // Sur les relevés RBC, le premier montant à gauche est le montant de l'opération, le dernier à droite est souvent le solde
   return amountTokens[0].value;
 }
 
@@ -204,10 +231,12 @@ export function parseRbcTransactions(
 
     const tokenAmount = extractAmountFromTokens(item?.tokens);
     const amounts = extractDecimalAmounts(rawText);
-    const textNoAmounts = rawText
-      .replace(DECIMAL_AMOUNT_REGEX, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const textNoAmounts = cleanDescriptionPrefixes(
+      rawText
+        .replace(DECIMAL_AMOUNT_REGEX, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    );
 
     if (tokenAmount === null && amounts.length === 0) {
       if (textNoAmounts && !isIgnoredLine(textNoAmounts)) {
@@ -216,7 +245,9 @@ export function parseRbcTransactions(
       continue;
     }
 
-    const fullDesc = [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim();
+    const fullDesc = cleanDescriptionPrefixes(
+      [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim()
+    );
     pendingDescriptions = [];
     if (!fullDesc) continue;
 
