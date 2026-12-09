@@ -17,7 +17,14 @@ import {
   type CategoryBudget,
 } from './utils/db';
 
-const CATEGORIES = [...OFFICIAL_CATEGORIES, 'Hypothèque', 'Taxes Municipales', 'Déneigement'];
+const CATEGORIES = [
+  ...OFFICIAL_CATEGORIES,
+  'Hypothèque',
+  'Taxes Municipales',
+  'Déneigement',
+  'Prêt Auto',
+  'Prêt Personnel',
+];
 const MONTHS_FR = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
 const cad = (n: number, signed = false) => {

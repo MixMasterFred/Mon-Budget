@@ -321,7 +321,33 @@ function extractAmountFromTokens(tokens?: PdfTokenItem[]): number | null {
 
 function guessDefaultCategory(description: string, amount: number): string {
   const d = stripAccents(description.toUpperCase());
+  const absAmount = Math.abs(amount);
+
   if (amount > 0) return 'Dépôts / Revenus';
+
+  if (d.includes('VERSEMENT SUR HYPOTHEQUE')) {
+    if (Math.abs(absAmount - 153.13) <= 0.05) {
+      return 'Prêt Personnel';
+    }
+    if (Math.abs(absAmount - 555.15) <= 0.05) {
+      return 'Hypothèque';
+    }
+    return 'Hypothèque';
+  }
+
+  if (
+    d.includes('PRET BQE DE MONTREAL') ||
+    d.includes('PRET BANQUE DE MONTREAL') ||
+    d.includes('PRET AUTO') ||
+    d.includes('AUTO LOAN')
+  ) {
+    return 'Prêt Auto';
+  }
+
+  if (d.includes('PRET PERSONNEL') || d.includes('PERSONAL LOAN')) {
+    return 'Prêt Personnel';
+  }
+
   if (d.includes('IGA') || d.includes('EPICERIE') || d.includes('METRO') || d.includes('MAXI')) {
     return 'Épicerie';
   }
