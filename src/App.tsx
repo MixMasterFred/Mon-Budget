@@ -68,7 +68,12 @@ const monthLabelOf = (dateStr?: string, shortYear = false) => {
   const yr = shortYear ? m[1].slice(2) : m[1];
   return idx >= 0 && idx < 12 ? `${MONTHS_FR[idx]} ${yr}` : `${m[2]}/${yr}`;
 };
-
+const ruleKeyOf = (tx: Pick<Transaction, 'description' | 'amount'>) => {
+  const mk = merchantKey(tx.description);
+  return mk.includes('versement sur hypotheque') || mk.includes('versement sur hypothèque')
+    ? `${mk}|${Math.abs(tx.amount).toFixed(2)}`
+    : mk;
+};
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const loadedRef = useRef(false);
@@ -154,8 +159,8 @@ export default function App() {
         for (const tx of parsed) {
           if (seen.has(tx.id)) continue;
           seen.add(tx.id);
-          const k = merchantKey(tx.description);
-          const learned = rules[k];
+         const mk = merchantKey(tx.description);
+const learned = rules[ruleKeyOf(tx)] ?? rules[mk];
           if (learned && learned !== tx.category) autoCount += 1;
           added.push({ ...tx, category: learned ?? tx.category, sourceBatchId: batchId, sourceFileName: file.name });
         }
