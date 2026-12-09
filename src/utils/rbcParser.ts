@@ -354,6 +354,7 @@ function guessDefaultCategory(description: string, amount: number): string {
   if (d.includes('HYDRO QUEBEC')) return 'Logement';
   if (d.includes('COGEGO')) return 'Internet';
   if (d.includes('FRAIS MENSUELS')) return 'Abonnements';
+  if (d.includes('PAYPAL')) return 'À vérifier';
   return 'À vérifier';
 }
 
@@ -368,28 +369,28 @@ function buildTransaction(
   const fullDesc = cleanDescriptionPrefixes(rawDesc);
   if (!fullDesc) return null;
 
-  const descLower = stripAccents(fullDesc.toLowerCase());
-  const isExplicitDeposit =
-    descLower.includes('paiement facture c3r') ||
+  const hasPaypal = descLower.includes('paypal');
+const isExplicitDeposit =
+  !hasPaypal &&
+  (descLower.includes('paiement facture c3r') ||
     descLower.includes('facture c3r') ||
     descLower.includes('depot') ||
     descLower.includes('remb') ||
     descLower.includes('virement par banque en direct') ||
-    descLower.includes('paie');
+    descLower.includes('paie'));
 
-  const isExpense =
-    !isExplicitDeposit &&
-    (descLower.includes('paypal') ||
-      descLower.includes('paiement') ||
-      descLower.includes('achat') ||
-      descLower.includes('retrait') ||
-      descLower.includes('versement') ||
-      descLower.includes('assurance') ||
-      descLower.includes('pret') ||
-      descLower.includes('frais') ||
-      descLower.includes('televirement') ||
-      descLower.includes('televersement'));
-
+const isExpense =
+  !isExplicitDeposit &&
+  (hasPaypal ||
+    descLower.includes('paiement') ||
+    descLower.includes('achat') ||
+    descLower.includes('retrait') ||
+    descLower.includes('versement') ||
+    descLower.includes('assurance') ||
+    descLower.includes('pret') ||
+    descLower.includes('frais') ||
+    descLower.includes('televirement') ||
+    descLower.includes('televersement'));
   const signedAmount = isExplicitDeposit || !isExpense ? Math.abs(txAmount) : -Math.abs(txAmount);
 
   return {
