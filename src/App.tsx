@@ -162,7 +162,7 @@ export default function App() {
          const mk = merchantKey(tx.description);
 const learned = rules[ruleKeyOf(tx)] ?? rules[mk];
           if (learned && learned !== tx.category) autoCount += 1;
-          added.push({ ...tx, category: learned ?? tx.category, sourceBatchId: batchId, sourceFileName: file.name });
+          const isPaypalTx = /paypal/i.test(tx.description); const normAmount = isPaypalTx ? -Math.abs(tx.amount) : tx.amount; const normCat = isPaypalTx && (!learned || learned === 'Dépôts / Revenus') ? 'À vérifier' : (learned ?? tx.category); added.push({ ...tx, amount: normAmount, category: normCat, sourceBatchId: batchId, sourceFileName: file.name });
         }
       }
       const next = [...transactions, ...added];
@@ -179,27 +179,7 @@ const learned = rules[ruleKeyOf(tx)] ?? rules[mk];
     }
   }
 
-  async function onCategoryChange(id: string, newCat: string) {
-    const target = transactions.find((t) => t.id === id);
-    if (!target) return;
-    const mk = merchantKey(target.description);
-    if (mk) {
-      const nextRules = { ...rules, [mk]: newCat };
-      setRules(nextRules);
-      await saveCategoryRule(mk, newCat);
-    }
-    const ids: string[] = [];
-    setTransactions((prev) =>
-      prev.map((tx) => {
-        if (tx.id === id || (mk && merchantKey(tx.description) === mk)) {
-          ids.push(tx.id);
-          return { ...tx, category: newCat };
-        }
-        return tx;
-      })
-    );
-    await Promise.all(ids.map((txId) => updateTransactionCategoryInDb(txId, newCat)));
-  }
+  async function onCategoryChange(id: string, newCat: string) { const target = transactions.find((t) => t.id === id); if (!target) return; const rk = ruleKeyOf(target); if (rk) { const nextRules = { ...rules, [rk]: newCat }; setRules(nextRules); await saveCategoryRule(rk, newCat); } const ids: string[] = []; setTransactions((prev) => prev.map((tx) => { if (tx.id === id || (rk && ruleKeyOf(tx) === rk)) { ids.push(tx.id); return { ...tx, category: newCat }; } return tx; })); await Promise.all(ids.map((txId) => updateTransactionCategoryInDb(txId, newCat))); }
 
   async function onBudgetChange(category: string, val: string) {
     const num = Number(val);
