@@ -74,6 +74,8 @@ const ruleKeyOf = (tx: Pick<Transaction, 'description' | 'amount'>) => {
     ? `${mk}|${Math.abs(tx.amount).toFixed(2)}`
     : mk;
 };
+const ruleKeyOf=(tx:Pick<Transaction,"description"|"amount">)=>{const mk=merchantKey(tx.description);return mk.includes("versement sur hypotheque")||mk.includes("versement sur hypothèque")?`${mk}|${Math.abs(tx.amount).toFixed(2)}`:mk;};
+const ccMonths:Record<string,string>={jan:"01",janv:"01",fev:"02",fevr:"02",mar:"03",mars:"03",avr:"04",apr:"04",mai:"05",may:"05",juin:"06",jun:"06",juil:"07",jul:"07",aou:"08",aout:"08",aug:"08",sep:"09",sept:"09",oct:"10",nov:"11",dec:"12"};function fixCreditCardTx(tx:Transaction,fileName?:string):Transaction{const raw=(tx.description||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();const dm=raw.match(/\b(jan|janv|fev|fevr|mar|mars|avr|apr|mai|may|juin|jun|juil|jul|aou|aout|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})\b/);if(!dm||raw.includes("versement sur hypotheque")||raw.includes("depot auto"))return tx;const yrMatch=(fileName||"").match(/\b(20\d{2})\b/);const year=yrMatch?yrMatch[1]:"2026";const mm=ccMonths[dm[1]]||"01";const dd=String(Number(dm[2])).padStart(2,"0");const isRefund=/\b(remboursement|credit|refund|paiement recu)\b/.test(raw);const amount=isRefund?Math.abs(tx.amount):-Math.abs(tx.amount);const category=amount<0&&tx.category==="Dépôts / Revenus"?"À vérifier":tx.category;return{...tx,date:`${year}-${mm}-${dd}`,amount,category};}
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const loadedRef = useRef(false);
@@ -162,7 +164,7 @@ export default function App() {
          const mk = merchantKey(tx.description);
 const learned = rules[ruleKeyOf(tx)] ?? rules[mk];
           if (learned && learned !== tx.category) autoCount += 1;
-          const isPaypalTx = /paypal/i.test(tx.description); const normAmount = isPaypalTx ? -Math.abs(tx.amount) : tx.amount; const normCat = isPaypalTx && (!learned || learned === 'Dépôts / Revenus') ? 'À vérifier' : (learned ?? tx.category); added.push({ ...tx, amount: normAmount, category: normCat, sourceBatchId: batchId, sourceFileName: file.name });
+          const isPaypalTx = /paypal/i.test(tx.description); const normAmount = isPaypalTx ? -Math.abs(tx.amount) : tx.amount; const normCat = isPaypalTx && (!learned || learned === 'Dépôts / Revenus') ? 'À vérifier' : (learned ?? tx.category); const isPay=/paypal/i.test(ftx.description);const fAmt=isPay?-Math.abs(ftx.amount):ftx.amount;const fCat=isPay&&(!learned||learned==="Dépôts / Revenus")?"À vérifier":(learned??ftx.category);added.push({...ftx,amount:fAmt,category:fCat, amount: normAmount, category: normCat, sourceBatchId: batchId, sourceFileName: file.name });
         }
       }
       const next = [...transactions, ...added];
@@ -179,7 +181,7 @@ const learned = rules[ruleKeyOf(tx)] ?? rules[mk];
     }
   }
 
-  async function onCategoryChange(id: string, newCat: string) { const target = transactions.find((t) => t.id === id); if (!target) return; const rk = ruleKeyOf(target); if (rk) { const nextRules = { ...rules, [rk]: newCat }; setRules(nextRules); await saveCategoryRule(rk, newCat); } const ids: string[] = []; setTransactions((prev) => prev.map((tx) => { if (tx.id === id || (rk && ruleKeyOf(tx) === rk)) { ids.push(tx.id); return { ...tx, category: newCat }; } return tx; })); await Promise.all(ids.map((txId) => updateTransactionCategoryInDb(txId, newCat))); }
+  async function onCategoryChange(id:string,newCat:string){const target=transactions.find((t)=>t.id===id);if(!target)return;const rk=ruleKeyOf(target);if(rk){const nextRules={...rules,[rk]:newCat};setRules(nextRules);await saveCategoryRule(rk,newCat);}const ids:string[]=[];setTransactions((prev)=>prev.map((tx)=>{if(tx.id===id||(rk&&ruleKeyOf(tx)===rk)){ids.push(tx.id);return{...tx,category:newCat};}return tx;}));await Promise.all(ids.map((txId)=>updateTransactionCategoryInDb(txId,newCat)));}
 
   async function onBudgetChange(category: string, val: string) {
     const num = Number(val);
