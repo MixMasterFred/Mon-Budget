@@ -71,26 +71,46 @@ const monthLabelOf = (dateStr?: string, shortYear = false) => {
 const ruleKeyOf=(tx:Pick<Transaction,"description"|"amount">)=>{const mk=merchantKey(tx.description);return mk.includes("versement sur hypotheque")||mk.includes("versement sur hypothèque")?`${mk}|${Math.abs(tx.amount).toFixed(2)}`:mk;};
 const ccMonths:Record<string,string>={jan:"01",janv:"01",fev:"02",fevr:"02",mar:"03",mars:"03",avr:"04",apr:"04",mai:"05",may:"05",juin:"06",jun:"06",juil:"07",jul:"07",aou:"08",aout:"08",aug:"08",sep:"09",sept:"09",oct:"10",nov:"11",dec:"12"};function fixCreditCardTx(tx:Transaction,fileName?:string):Transaction{const raw=(tx.description||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();const dm=raw.match(/\b(jan|janv|fev|fevr|fevo|mar|mars|avr|apr|mai|may|juin|jun|juil|jul|aou|aout|aug|sep|sept|oct|nov|dec)\s*(\d{1,2})\b/);if(!dm||raw.includes("versement sur hypotheque")||raw.includes("depot auto"))return tx;const yrMatch=(fileName||"").match(/\b(20\d{2})\b/);const year=yrMatch?yrMatch[1]:"2026";const mm=ccMonths[dm[1]]||"01";const dd=String(Number(dm[2])).padStart(2,"0");const isRefund=/\b(remboursement|credit|refund|paiement recu)\b/.test(raw);const amount=isRefund?Math.abs(tx.amount):-Math.abs(tx.amount);const category=amount<0&&tx.category==="Dépôts / Revenus"?"À vérifier":tx.category;return{...tx,date:`${year}-${mm}-${dd}`,amount,category};}
 
-function fixSentTx(tx: Transaction): Transaction {
-  const desc = tx.description || "";
-  const norm = desc.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function fixSentTx(tx: Transaction, fileName?: string): Transaction {
+  const rawDesc = tx.description || "";
+  const norm = rawDesc.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
   let amount = tx.amount;
   if (norm.includes("virement envoy")) {
     amount = -Math.abs(tx.amount);
   }
+
   let date = tx.date;
-  const pm = desc.match(/^\s*(\d{1,2})\s*(fevo|fevr?|janv?|mars?|avr|mai|juin|juil|aou|aout|sept?|oct|nov|dec)\b/i);
-  if (pm) {
-    const months: Record<string, string> = {jan:"01",janv:"01",fev:"02",fevr:"02",fevo:"02",mar:"03",mars:"03",avr:"04",mai:"05",juin:"06",juil:"07",aou:"08",aout:"08",sep:"09",sept:"09",oct:"10",nov:"11",dec:"12"};
-    const mm = months[pm[2].toLowerCase()];
-    const dd = String(Number(pm[1])).padStart(2, "0");
-    const yr = (tx.date || "").match(/^(\d{4})/)?.[1] || "2026";
-    if (mm) date = yr + "-" + mm + "-" + dd;
+  const months: Record<string, string> = {
+    jan: "01", janv: "01",
+    fev: "02", fevr: "02", fevo: "02",
+    mar: "03", mars: "03",
+    avr: "04", apr: "04",
+    mai: "05", may: "05",
+    juin: "06", jun: "06",
+    juil: "07", jul: "07",
+    aou: "08", aout: "08", aug: "08",
+    sep: "09", sept: "09",
+    oct: "10",
+    nov: "11",
+    dec: "12"
+  };
+
+  const dm = norm.match(/(?:^|\b|[^a-z])(\d{1,2})\s*(fevo|fevr?|janv?|mars?|avr|apr|mai|may|juin|jun|juil|jul|aou|aout|aug|sep|sept?|oct|nov|dec)(?:\b|[^a-z]|\d|$)/i);
+  if (dm) {
+    const day = String(Number(dm[1])).padStart(2, "0");
+    const monthKey = dm[2].toLowerCase();
+    const mm = months[monthKey];
+    const yrMatch = (fileName || "").match(/\b(20\d{2})\b/) || (tx.date || "").match(/^(\d{4})/);
+    const year = yrMatch ? yrMatch[1] : "2026";
+    if (mm) {
+      date = year + "-" + mm + "-" + day;
+    }
   }
+
   const category = amount < 0 && tx.category === "Dépôts / Revenus" ? "À vérifier" : tx.category;
   return { ...tx, date, amount, category };
 }
-
 export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const loadedRef = useRef(false);
@@ -182,7 +202,7 @@ export default function App() {
           const isPay = /paypal/i.test(ftx.description);
           const fAmt = isPay ? -Math.abs(ftx.amount) : ftx.amount;
           const fCat = isPay && (!learned || learned === "Dépôts / Revenus") ? "À vérifier" : (learned ?? ftx.category);
-          const __s = fixSentTx(ftx);
+          const __s = fixSentTx(ftx, file.name);
           added.push({ ...__s, date: __s.date, amount: __s.amount < 0 ? __s.amount : fAmt, category: __s.amount < 0 && fCat === "Dépôts / Revenus" ? "À vérifier" : fCat, sourceBatchId: batchId, sourceFileName: file.name });
         }
       }
