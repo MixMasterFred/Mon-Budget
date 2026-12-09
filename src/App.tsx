@@ -155,10 +155,13 @@ export default function App() {
         for (const tx of parsed) {
           if (seen.has(tx.id)) continue;
           seen.add(tx.id);
-         const mk = merchantKey(tx.description);
-const ftx=fixCreditCardTx(tx,file.name);const mk=merchantKey(ftx.description);const learned=rules[ruleKeyOf(ftx)]??rules[mk];
-          if (learned && learned !== tx.category) autoCount += 1;
-          const isPaypalTx = /paypal/i.test(tx.description); const normAmount = isPaypalTx ? -Math.abs(tx.amount) : tx.amount; const normCat = isPaypalTx && (!learned || learned === 'Dépôts / Revenus') ? 'À vérifier' : (learned ?? tx.category); const isPay=/paypal/i.test(ftx.description);const fAmt=isPay?-Math.abs(ftx.amount):ftx.amount;const fCat=isPay&&(!learned||learned==="Dépôts / Revenus")?"À vérifier":(learned??ftx.category);const isPay=/paypal/i.test(ftx.description);const fAmt=isPay?-Math.abs(ftx.amount):ftx.amount;const fCat=isPay&&(!learned||learned==="Dépôts / Revenus")?"À vérifier":(learned??ftx.category);added.push({...ftx,amount:fAmt,category:fCat,sourceBatchId:batchId,sourceFileName:file.name});
+          const ftx = fixCreditCardTx(tx, file.name);
+          const mk = merchantKey(ftx.description);
+          const learned = rules[ruleKeyOf(ftx)] ?? rules[mk];
+          const isPay = /paypal/i.test(ftx.description);
+          const fAmt = isPay ? -Math.abs(ftx.amount) : ftx.amount;
+          const fCat = isPay && (!learned || learned === "Dépôts / Revenus") ? "À vérifier" : (learned ?? ftx.category);
+          added.push({ ...ftx, amount: fAmt, category: fCat, sourceBatchId: batchId, sourceFileName: file.name });
         }
       }
       const next = [...transactions, ...added];
