@@ -190,8 +190,8 @@ function detectDate(
   return null;
 }
 
-// Capture un montant décimal avec séparateurs de milliers valides (espace ou point uniquement entre chiffres)
-const AMOUNT_TOKEN_RE = /(?:^|[^\dA-Za-zÀ-ÿ])(\d{1,3}(?:[ .]\d{3})*|\d{4,6})[.,](\d{2})(?!\d)/g;
+const AMOUNT_TOKEN_RE =
+  /(?:^|[^\dA-Za-zÀ-ÿ])(\d{1,3}(?:[ .]\d{3})*|\d{4,6})[.,](\d{2})(?!\d)/g;
 
 function cleanRbcLine(text: string): string {
   return normalizeSpaces(text)
@@ -228,7 +228,6 @@ function cleanDescriptionPrefixes(desc: string): string {
     new RegExp(`^([12]?\\d|3[01])\\s*${MONTHS_RE}\\.?\\s*(?:20\\d{2})?\\s*[_\\-:]*\\s*`, 'i'),
     ''
   );
-  // Retire une lettre isolée collée en début de ligne avant un mot-clé de transaction (ex: "e Dépôt auto...")
   out = out.replace(
     /^[A-Za-zÀ-ÿ]\s+(?=(?:D[ée]p[ôo]t|Versement|Achat|Paiement|Assurance|T[ée]l[ée]virement|Pr[êe]t|Frais|Retrait)\b)/i,
     ''
@@ -369,11 +368,9 @@ function buildTransaction(
   const fullDesc = cleanDescriptionPrefixes(rawDesc);
   if (!fullDesc) return null;
 
-const fullDesc = cleanDescriptionPrefixes(rawDesc);
-  if (!fullDesc) return null;
-
   const descLower = stripAccents(fullDesc.toLowerCase());
   const hasPaypal = descLower.includes('paypal');
+
   const isExplicitDeposit =
     !hasPaypal &&
     (descLower.includes('paiement facture c3r') ||
@@ -395,14 +392,15 @@ const fullDesc = cleanDescriptionPrefixes(rawDesc);
       descLower.includes('frais') ||
       descLower.includes('televirement') ||
       descLower.includes('televersement'));
-  const signedAmount = isExplicitDeposit || !isExpense ? Math.abs(txAmount) : -Math.abs(txAmount);
+
+  const signedAmount = isExpense ? -Math.abs(txAmount) : Math.abs(txAmount);
 
   return {
     id,
     date,
     description: fullDesc,
     merchantKey: normalizeMerchantKey(fullDesc),
-    amount: isExpense ? -Math.abs(txAmount) : Math.abs(txAmount),
+    amount: signedAmount,
     category: guessDefaultCategory(fullDesc, signedAmount),
     sourceBatchId: batchId,
     sourceFileName: fileName,
