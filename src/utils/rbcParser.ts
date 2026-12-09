@@ -369,28 +369,32 @@ function buildTransaction(
   const fullDesc = cleanDescriptionPrefixes(rawDesc);
   if (!fullDesc) return null;
 
-  const hasPaypal = descLower.includes('paypal');
-const isExplicitDeposit =
-  !hasPaypal &&
-  (descLower.includes('paiement facture c3r') ||
-    descLower.includes('facture c3r') ||
-    descLower.includes('depot') ||
-    descLower.includes('remb') ||
-    descLower.includes('virement par banque en direct') ||
-    descLower.includes('paie'));
+const fullDesc = cleanDescriptionPrefixes(rawDesc);
+  if (!fullDesc) return null;
 
-const isExpense =
-  !isExplicitDeposit &&
-  (hasPaypal ||
-    descLower.includes('paiement') ||
-    descLower.includes('achat') ||
-    descLower.includes('retrait') ||
-    descLower.includes('versement') ||
-    descLower.includes('assurance') ||
-    descLower.includes('pret') ||
-    descLower.includes('frais') ||
-    descLower.includes('televirement') ||
-    descLower.includes('televersement'));
+  const descLower = stripAccents(fullDesc.toLowerCase());
+  const hasPaypal = descLower.includes('paypal');
+  const isExplicitDeposit =
+    !hasPaypal &&
+    (descLower.includes('paiement facture c3r') ||
+      descLower.includes('facture c3r') ||
+      descLower.includes('depot') ||
+      descLower.includes('remb') ||
+      descLower.includes('virement par banque en direct') ||
+      descLower.includes('paie'));
+
+  const isExpense =
+    !isExplicitDeposit &&
+    (hasPaypal ||
+      descLower.includes('paiement') ||
+      descLower.includes('achat') ||
+      descLower.includes('retrait') ||
+      descLower.includes('versement') ||
+      descLower.includes('assurance') ||
+      descLower.includes('pret') ||
+      descLower.includes('frais') ||
+      descLower.includes('televirement') ||
+      descLower.includes('televersement'));
   const signedAmount = isExplicitDeposit || !isExpense ? Math.abs(txAmount) : -Math.abs(txAmount);
 
   return {
