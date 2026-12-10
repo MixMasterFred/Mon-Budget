@@ -116,7 +116,7 @@ export default function App() {
   const loadedRef = useRef(false);
   const csvRef = useRef<HTMLInputElement | null>(null);
   const jsonRef = useRef<HTMLInputElement | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ compare: false });
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [budgets, setBudgets] = useState<CategoryBudget[]>([]);
   const [rules, setRules] = useState<Record<string, string>>({});
@@ -555,7 +555,7 @@ export default function App() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>Budget PDF Local</h1>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button type="button" style={btn} onClick={() => setCollapsed({ charts: true, summary: true, tx: true })}>Tout réduire</button>
+          <button type="button" style={btn} onClick={() => setCollapsed({ charts: true, summary: true, tx: true, compare: true })}>Tout réduire</button>
           <button type="button" style={btn} onClick={() => setCollapsed({ charts: false, summary: false, tx: false })}>Tout développer</button>
         </div>
       </div>
