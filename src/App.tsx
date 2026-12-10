@@ -879,10 +879,9 @@ export default function App() {
               <button type="button" style={btn} onClick={() => setMonthlyCollapsed((p) => !p)}>
                 {monthlyCollapsed ? 'Afficher' : 'Réduire'}
               </button>
-            </div>
-            {!monthlyCollapsed && (
-              <div>
-                {catMonthlyComparison.length === 0 ? (
+              {!monthlyCollapsed && (
+                <div>
+                  {catMonthlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -906,8 +905,9 @@ export default function App() {
                 </tbody>
               </table>
             )}
+                </div>
+              )}
               </div>
-            )}
 
           </div>
 
@@ -917,10 +917,9 @@ export default function App() {
               <button type="button" style={btn} onClick={() => setYearlyCollapsed((p) => !p)}>
                 {yearlyCollapsed ? 'Afficher' : 'Réduire'}
               </button>
-            </div>
-            {!yearlyCollapsed && (
-              <div>
-                {catYearlyComparison.length === 0 ? (
+              {!yearlyCollapsed && (
+                <div>
+                  {catYearlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -946,8 +945,9 @@ export default function App() {
                 </tbody>
               </table>
             )}
+                </div>
+              )}
               </div>
-            )}
 
           </div>
         </div>
