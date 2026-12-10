@@ -932,24 +932,6 @@ export default function App() {
       </section>
 
       <section style={{ ...card, marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Comparaison par catégorie (mois / année)</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <label htmlFor="compare-cat-select" style={{ fontSize: '0.88rem', color: '#334155', fontWeight: 500 }}>Catégorie :</label>
-            <select
-              id="compare-cat-select"
-              value={compareCat}
-              onChange={(e) => setCompareCat(e.target.value)}
-              style={{ padding: '0.35rem 0.55rem', borderRadius: 6, border: '1px solid #cbd5e1' }}
-            >
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            {compareBudgetLimit > 0 && (
-              <span style={{ fontSize: '0.84rem', color: '#475569' }}>Limite mensuelle : <strong>{cad(compareBudgetLimit)}</strong></span>
-            )}
-          </div>
-        </div>
-
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
           <div>
             <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
