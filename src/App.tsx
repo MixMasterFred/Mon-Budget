@@ -465,6 +465,14 @@ export default function App() {
         {backupMsg && <p style={{ margin: '0.55rem 0 0', fontSize: '0.88rem', color: '#0f766e', fontWeight: 500 }}>{backupMsg}</p>}
       </section>
 
+      <section style={{ marginBottom: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Total dépenses</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#b91c1c' }}>{cad(-totalExpenses, true)}</div></div>
+        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Total dépôts</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#15803d' }}>{cad(totalDeposits, true)}</div></div>
+        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Solde net global</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: netBalance >= 0 ? '#15803d' : '#b91c1c' }}>{cad(netBalance, true)}</div></div>
+        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Budgets mensuels</div><div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{cad(totalBudgets)}</div></div>
+        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Transactions</div><div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{visibleTx.length} / {transactions.length}</div></div>
+      </section>
+
       <section style={{ marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -551,14 +559,6 @@ export default function App() {
             </div>
           </div>
         )}
-      </section>
-
-      <section style={{ marginBottom: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
-        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Total dépenses</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#b91c1c' }}>{cad(-totalExpenses, true)}</div></div>
-        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Total dépôts</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#15803d' }}>{cad(totalDeposits, true)}</div></div>
-        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Solde net global</div><div style={{ fontSize: '1.15rem', fontWeight: 700, color: netBalance >= 0 ? '#15803d' : '#b91c1c' }}>{cad(netBalance, true)}</div></div>
-        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Budgets mensuels</div><div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{cad(totalBudgets)}</div></div>
-        <div style={card}><div style={{ fontSize: '0.8rem', color: '#64748b' }}>Transactions</div><div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{visibleTx.length} / {transactions.length}</div></div>
       </section>
 
       <section style={{ ...card, marginBottom: '1.25rem' }}>
