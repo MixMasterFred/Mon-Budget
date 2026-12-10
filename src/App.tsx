@@ -131,6 +131,7 @@ export default function App() {
   const [selMonth, setSelMonth] = useState('all');
   const [selCat, setSelCat] = useState('all');
   const [compareCat, setCompareCat] = useState<string>(CATEGORIES[0] || '');
+  const [xyCat, setXyCat] = useState<string>(CATEGORIES[0] || '');
 
   const isExcludedAnalysisCat = (cat?: string) => {
     const norm = (cat || '')
@@ -371,6 +372,7 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total).slice(0, 8);
   }, [transactions, selMonth, selCat]);
 
+
   const catMonthlyComparison = useMemo(() => {
     if (!compareCat) return [];
     const map = new Map<string, { key: string; label: string; spent: number; count: number }>();
@@ -420,18 +422,14 @@ export default function App() {
   );
 
   const globalBudgetPie = useMemo(() => {
-    const palette = ["#0f766e","#2563eb","#dc2626","#d97706","#7c3aed","#db2777","#0891b2","#4f46e5","#65a30d","#ea580c","#0d9488","#9333ea"];
+    const palette = [
+      '#0f766e', '#2563eb', '#dc2626', '#d97706', '#7c3aed',
+      '#db2777', '#0891b2', '#4f46e5', '#65a30d', '#ea580c',
+      '#0d9488', '#9333ea',
+    ];
     const rawSlices = budgets
-      .filter(
-        (b) =>
-          b.category !== 'Dépôts / Revenus' &&
-          !isExcludedAnalysisCat(b.category) &&
-          Number(b.monthlyLimit) > 0
-      )
-      .map((b) => ({
-        category: b.category,
-        amount: Number(b.monthlyLimit),
-      }))
+      .filter((b) => b.category !== 'Dépôts / Revenus' && !isExcludedAnalysisCat(b.category) && Number(b.monthlyLimit) > 0)
+      .map((b) => ({ category: b.category, amount: Number(b.monthlyLimit) }))
       .sort((a, b) => b.amount - a.amount);
 
     const total = rawSlices.reduce((sum, s) => sum + s.amount, 0);
@@ -459,16 +457,38 @@ export default function App() {
           ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 0 ${cx - 0.01} ${cy - r} Z`
           : `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
 
-      return {
-        ...s,
-        share,
-        pathData,
-        color: palette[idx % palette.length],
-      };
+      return { ...s, share, pathData, color: palette[idx % palette.length] };
     });
 
     return { slices, total };
   }, [budgets]);
+
+  const activeXyCat = selCat !== 'all' ? selCat : xyCat;
+
+  const xyChartData = useMemo(() => {
+    const allMonthKeys = Array.from(
+      new Set(transactions.map((t) => monthKeyOf(t.date)).filter((k) => k !== 'sans-date'))
+    ).sort((a, b) => a.localeCompare(b));
+
+    const spentByMonth = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.category !== activeXyCat || tx.amount >= 0) continue;
+      const k = monthKeyOf(tx.date);
+      if (k === 'sans-date') continue;
+      spentByMonth.set(k, (spentByMonth.get(k) ?? 0) + Math.abs(tx.amount));
+    }
+
+    const monthlyLimit = budgets.find((b) => b.category === activeXyCat)?.monthlyLimit ?? 0;
+    const points = allMonthKeys.map((k) => ({
+      key: k,
+      label: monthLabelOf(`${k}-01`, true),
+      fullLabel: monthLabelOf(`${k}-01`),
+      amount: spentByMonth.get(k) ?? 0,
+    }));
+
+    const maxVal = points.reduce((m, p) => Math.max(m, p.amount), monthlyLimit);
+    return { points, maxVal, monthlyLimit };
+  }, [transactions, budgets, activeXyCat]);
 
   const exportCsv = () => {
     const rows = visibleTx.length ? visibleTx : transactions;
@@ -566,6 +586,163 @@ export default function App() {
         {!collapsed.charts && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+              <div style={{ ...card, gridColumn: '1 / -1' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Évolution mensuelle (XY) — {activeXyCat}</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <label htmlFor="xy-cat-select" style={{ fontSize: '0.84rem', color: '#475569' }}>Catégorie :</label>
+                    <select
+                      id="xy-cat-select"
+                      value={activeXyCat}
+                      onChange={(e) => {
+                        setXyCat(e.target.value);
+                        if (selCat !== 'all') setSelCat(e.target.value);
+                      }}
+                      style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                    >
+                      {CATEGORIES.filter((c) => c !== 'Dépôts / Revenus').map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    {xyChartData.monthlyLimit > 0 && (
+                      <span style={{ fontSize: '0.8rem', color: '#0f766e', fontWeight: 600 }}>--- Limite : {cad(xyChartData.monthlyLimit)}</span>
+                    )}
+                  </div>
+                </div>
+
+                {xyChartData.points.length === 0 ? (
+                  <p style={{ color: '#64748b', margin: 0, fontSize: '0.85rem' }}>Aucun mois daté disponible.</p>
+                ) : (() => {
+                  const W = 760;
+                  const H = 240;
+                  const padL = 68;
+                  const padR = 24;
+                  const padT = 18;
+                  const padB = 42;
+                  const plotW = W - padL - padR;
+                  const plotH = H - padT - padB;
+                  const maxY = xyChartData.maxVal > 0 ? xyChartData.maxVal * 1.12 : 100;
+                  const n = xyChartData.points.length;
+
+                  const getX = (idx: number) => (n === 1 ? padL + plotW / 2 : padL + (idx / (n - 1)) * plotW);
+                  const getY = (val: number) => padT + plotH - (val / maxY) * plotH;
+
+                  const coords = xyChartData.points.map((pt, i) => ({ ...pt, x: getX(i), y: getY(pt.amount) }));
+                  const polylinePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+                  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({ val: maxY * t, y: getY(maxY * t) }));
+                  const limitY = xyChartData.monthlyLimit > 0 ? getY(xyChartData.monthlyLimit) : null;
+
+                  return (
+                    <div style={{ overflowX: 'auto' }}>
+                      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', minWidth: 520, height: 'auto', display: 'block' }}>
+                        {yTicks.map((tk, i) => (
+                          <g key={i}>
+                            <line x1={padL} y1={tk.y} x2={W - padR} y2={tk.y} stroke="#e2e8f0" strokeWidth="1" />
+                            <text x={padL - 8} y={tk.y + 4} textAnchor="end" fontSize="11" fill="#64748b">
+                              {Math.round(tk.val).toLocaleString('fr-CA')} $
+                            </text>
+                          </g>
+                        ))}
+                        <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="#94a3b8" strokeWidth="1.2" />
+                        <line x1={padL} y1={padT + plotH} x2={W - padR} y2={padT + plotH} stroke="#94a3b8" strokeWidth="1.2" />
+                        {limitY !== null && (
+                          <line x1={padL} y1={limitY} x2={W - padR} y2={limitY} stroke="#0f766e" strokeWidth="1.5" strokeDasharray="5 4" />
+                        )}
+                        {coords.length > 1 && (
+                          <polyline fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={polylinePoints} />
+                        )}
+                        {coords.map((c) => {
+                          const over = xyChartData.monthlyLimit > 0 && c.amount > xyChartData.monthlyLimit;
+                          return (
+                            <g key={c.key}>
+                              <circle
+                                cx={c.x}
+                                cy={c.y}
+                                r={5}
+                                fill={over ? '#dc2626' : '#2563eb'}
+                                stroke="#ffffff"
+                                strokeWidth="1.5"
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => setSelMonth((p) => (p === c.key ? 'all' : c.key))}
+                              >
+                                <title>{c.fullLabel} : {cad(c.amount)}</title>
+                              </circle>
+                              <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize="10" fontWeight="600" fill={over ? '#b91c1c' : '#1e293b'}>
+                                {c.amount > 0 ? `${Math.round(c.amount)} $` : ''}
+                              </text>
+                              <text x={c.x} y={padT + plotH + 18} textAnchor="middle" fontSize="11" fill="#475569">
+                                {c.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div style={card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Budget global par catégorie</h3>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{cad(globalBudgetPie.total)}</span>
+                </div>
+                {globalBudgetPie.slices.length === 0 ? (
+                  <p style={{ color: '#64748b', margin: 0, fontSize: '0.85rem' }}>Aucune limite de budget définie pour le moment.</p>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <svg width="220" height="220" viewBox="0 0 220 220" style={{ flexShrink: 0 }}>
+                      {globalBudgetPie.slices.map((sl) => {
+                        const active = selCat === sl.category;
+                        return (
+                          <path
+                            key={sl.category}
+                            d={sl.pathData}
+                            fill={sl.color}
+                            stroke={active ? '#0f172a' : '#ffffff'}
+                            strokeWidth={active ? 2.5 : 1.5}
+                            style={{ cursor: 'pointer', opacity: selCat !== 'all' && !active ? 0.55 : 1 }}
+                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
+                          >
+                            <title>{sl.category} : {cad(sl.amount)} ({sl.share.toFixed(1)} % du budget global)</title>
+                          </path>
+                        );
+                      })}
+                    </svg>
+                    <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem' }}>
+                      {globalBudgetPie.slices.map((sl) => {
+                        const active = selCat === sl.category;
+                        return (
+                          <div
+                            key={sl.category}
+                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              padding: '0.2rem 0.35rem',
+                              borderRadius: 5,
+                              cursor: 'pointer',
+                              background: active ? '#eff6ff' : 'transparent',
+                              fontWeight: active ? 700 : 400,
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <span style={{ width: 10, height: 10, borderRadius: 2, background: sl.color, flexShrink: 0 }} />
+                              <span>{sl.category}</span>
+                            </span>
+                            <span style={{ whiteSpace: 'nowrap', color: '#334155' }}>
+                              <strong>{sl.share.toFixed(1)} %</strong> <span style={{ color: '#64748b' }}>({cad(sl.amount)})</span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div style={card}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.65rem' }}>
                   <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Budget global par catégorie</h3>
@@ -702,6 +879,86 @@ export default function App() {
             </div>
           </div>
         )}
+      </section>
+
+      <section style={{ ...card, marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Comparaison par catégorie (mois / année)</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <label htmlFor="compare-cat-select" style={{ fontSize: '0.88rem', color: '#334155', fontWeight: 500 }}>Catégorie :</label>
+            <select
+              id="compare-cat-select"
+              value={compareCat}
+              onChange={(e) => setCompareCat(e.target.value)}
+              style={{ padding: '0.35rem 0.55rem', borderRadius: 6, border: '1px solid #cbd5e1' }}
+            >
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            {compareBudgetLimit > 0 && (
+              <span style={{ fontSize: '0.84rem', color: '#475569' }}>Limite mensuelle : <strong>{cad(compareBudgetLimit)}</strong></span>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+          <div>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
+            {catMonthlyComparison.length === 0 ? (
+              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
+                    <th style={{ padding: '0.35rem' }}>Mois</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Dépensé</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs mois préc.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {catMonthlyComparison.map((r) => (
+                    <tr key={r.key} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.35rem' }}>{r.label} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
+                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
+            {catYearlyComparison.length === 0 ? (
+              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
+                    <th style={{ padding: '0.35rem' }}>Année</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Total</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Moy. / mois</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs année préc.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {catYearlyComparison.map((r) => (
+                    <tr key={r.year} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.35rem', fontWeight: 600 }}>{r.year} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: '#334155' }}>{cad(-r.avgMonthly, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
+                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
       </section>
 
       <section style={{ ...card, marginBottom: '1.25rem' }}>
