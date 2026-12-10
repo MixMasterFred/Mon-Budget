@@ -775,67 +775,7 @@ export default function App() {
 
               <div style={card}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.65rem' }}>
-                  <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Budget global par catégorie</h3>
-                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{cad(globalBudgetPie.total)}</span>
-                </div>
-
-                {globalBudgetPie.slices.length === 0 ? (
-                  <p style={{ color: '#64748b', margin: 0, fontSize: '0.85rem' }}>
-                    Aucune limite de budget définie pour le moment.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                    <svg width="220" height="220" viewBox="0 0 220 220" style={{ flexShrink: 0 }}>
-                      {globalBudgetPie.slices.map((sl) => {
-                        const active = selCat === sl.category;
-                        return (
-                          <path
-                            key={sl.category}
-                            d={sl.pathData}
-                            fill={sl.color}
-                            stroke={active ? '#0f172a' : '#ffffff'}
-                            strokeWidth={active ? 2.5 : 1.5}
-                            style={{ cursor: 'pointer', opacity: selCat !== 'all' && !active ? 0.55 : 1 }}
-                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
-                          >
-                            <title>{sl.category} : {cad(sl.amount)} ({sl.share.toFixed(1)} % du budget global)</title>
-                          </path>
-                        );
-                      })}
-                    </svg>
-
-                    <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem' }}>
-                      {globalBudgetPie.slices.map((sl) => {
-                        const active = selCat === sl.category;
-                        return (
-                          <div
-                            key={sl.category}
-                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: '0.4rem',
-                              padding: '0.2rem 0.35rem',
-                              borderRadius: 5,
-                              cursor: 'pointer',
-                              background: active ? '#eff6ff' : 'transparent',
-                              fontWeight: active ? 700 : 400,
-                            }}
-                          >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              <span style={{ width: 10, height: 10, borderRadius: 2, background: sl.color, flexShrink: 0 }} />
-                              <span>{sl.category}</span>
-                            </span>
-                            <span style={{ whiteSpace: 'nowrap', color: '#334155' }}>
-                              <strong>{sl.share.toFixed(1)} %</strong> <span style={{ color: '#64748b' }}>({cad(sl.amount)})</span>
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
-                )}
               </div>
 
 
