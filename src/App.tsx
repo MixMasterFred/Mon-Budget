@@ -130,6 +130,7 @@ export default function App() {
   const [lastBatch, setLastBatch] = useState<{ batchId: string; fileName: string; count: number } | null>(null);
   const [selMonth, setSelMonth] = useState('all');
   const [selCat, setSelCat] = useState('all');
+  const [compareCat, setCompareCat] = useState<string>(CATEGORIES[0] || '');
 
   const isExcludedAnalysisCat = (cat?: string) => {
     const norm = (cat || '')
@@ -370,6 +371,54 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total).slice(0, 8);
   }, [transactions, selMonth, selCat]);
 
+  const catMonthlyComparison = useMemo(() => {
+    if (!compareCat) return [];
+    const map = new Map<string, { key: string; label: string; spent: number; count: number }>();
+    for (const tx of transactions) {
+      if (tx.category !== compareCat || tx.amount >= 0) continue;
+      const k = monthKeyOf(tx.date);
+      const cur = map.get(k) ?? { key: k, label: monthLabelOf(tx.date), spent: 0, count: 0 };
+      cur.spent += Math.abs(tx.amount);
+      cur.count += 1;
+      map.set(k, cur);
+    }
+    const sorted = Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+    return sorted.map((row, idx) => {
+      const prev = idx > 0 ? sorted[idx - 1] : null;
+      const diff = prev ? row.spent - prev.spent : null;
+      const pct = prev && prev.spent > 0 ? ((row.spent - prev.spent) / prev.spent) * 100 : null;
+      return { ...row, diff, pct };
+    });
+  }, [transactions, compareCat]);
+
+  const catYearlyComparison = useMemo(() => {
+    if (!compareCat) return [];
+    const map = new Map<string, { year: string; spent: number; count: number; months: Set<string> }>();
+    for (const tx of transactions) {
+      if (tx.category !== compareCat || tx.amount >= 0) continue;
+      const m = (tx.date ?? '').trim().match(/^(\d{4})-(\d{2})/);
+      const yr = m ? m[1] : 'Sans année';
+      const cur = map.get(yr) ?? { year: yr, spent: 0, count: 0, months: new Set<string>() };
+      cur.spent += Math.abs(tx.amount);
+      cur.count += 1;
+      if (m) cur.months.add(`${m[1]}-${m[2]}`);
+      map.set(yr, cur);
+    }
+    const sorted = Array.from(map.values()).sort((a, b) => a.year.localeCompare(b.year));
+    return sorted.map((row, idx) => {
+      const prev = idx > 0 ? sorted[idx - 1] : null;
+      const diff = prev ? row.spent - prev.spent : null;
+      const pct = prev && prev.spent > 0 ? ((row.spent - prev.spent) / prev.spent) * 100 : null;
+      const avgMonthly = row.months.size > 0 ? row.spent / row.months.size : row.spent;
+      return { year: row.year, spent: row.spent, count: row.count, monthCount: row.months.size, avgMonthly, diff, pct };
+    });
+  }, [transactions, compareCat]);
+
+  const compareBudgetLimit = useMemo(
+    () => budgets.find((b) => b.category === compareCat)?.monthlyLimit ?? 0,
+    [budgets, compareCat]
+  );
+
   const exportCsv = () => {
     const rows = visibleTx.length ? visibleTx : transactions;
     if (!rows.length) return;
@@ -536,6 +585,86 @@ export default function App() {
             </div>
           </div>
         )}
+      </section>
+
+      <section style={{ ...card, marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Comparaison par catégorie (mois / année)</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <label htmlFor="compare-cat-select" style={{ fontSize: '0.88rem', color: '#334155', fontWeight: 500 }}>Catégorie :</label>
+            <select
+              id="compare-cat-select"
+              value={compareCat}
+              onChange={(e) => setCompareCat(e.target.value)}
+              style={{ padding: '0.35rem 0.55rem', borderRadius: 6, border: '1px solid #cbd5e1' }}
+            >
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            {compareBudgetLimit > 0 && (
+              <span style={{ fontSize: '0.84rem', color: '#475569' }}>Limite mensuelle : <strong>{cad(compareBudgetLimit)}</strong></span>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+          <div>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
+            {catMonthlyComparison.length === 0 ? (
+              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
+                    <th style={{ padding: '0.35rem' }}>Mois</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Dépensé</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs mois préc.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {catMonthlyComparison.map((r) => (
+                    <tr key={r.key} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.35rem' }}>{r.label} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
+                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
+            {catYearlyComparison.length === 0 ? (
+              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
+                    <th style={{ padding: '0.35rem' }}>Année</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Total</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Moy. / mois</th>
+                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs année préc.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {catYearlyComparison.map((r) => (
+                    <tr key={r.year} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.35rem', fontWeight: 600 }}>{r.year} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: '#334155' }}>{cad(-r.avgMonthly, true)}</td>
+                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
+                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
       </section>
 
       <section style={{ marginBottom: '1.25rem' }}>
