@@ -370,29 +370,6 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total).slice(0, 8);
   }, [transactions, selMonth, selCat]);
 
-  const inspectedCategory = catFilter !== 'Toutes' ? catFilter : selCat !== 'all' ? selCat : '';
-
-  const categoryExpensesList = useMemo(() => {
-    if (!inspectedCategory) return [];
-    return transactions
-      .filter((t) => {
-        if (t.category !== inspectedCategory || t.amount >= 0) return false;
-        if (selMonth !== 'all' && monthKeyOf(t.date) !== selMonth) return false;
-        return true;
-      })
-      .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-  }, [transactions, inspectedCategory, selMonth]);
-
-  const categoryExpensesSum = useMemo(
-    () => categoryExpensesList.reduce((acc, t) => acc + Math.abs(t.amount), 0),
-    [categoryExpensesList]
-  );
-
-  const inspectedBudgetLimit = useMemo(
-    () => budgets.find((b) => b.category === inspectedCategory)?.monthlyLimit ?? 0,
-    [budgets, inspectedCategory]
-  );
-
   const exportCsv = () => {
     const rows = visibleTx.length ? visibleTx : transactions;
     if (!rows.length) return;
@@ -557,99 +534,6 @@ export default function App() {
                 )}
               </div>
             </div>
-          </div>
-        )}
-      </section>
-
-      <section style={{ ...card, marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <label htmlFor="inspect-cat-select" style={{ fontWeight: 600, fontSize: '0.98rem' }}>
-              Dépenses par catégorie :
-            </label>
-            <select
-              id="inspect-cat-select"
-              value={inspectedCategory}
-              onChange={(e) => {
-                const val = e.target.value;
-                setCatFilter(val || 'Toutes');
-                setSelCat(val || 'all');
-              }}
-              style={{ padding: '0.35rem 0.55rem', borderRadius: 6, border: '1px solid #cbd5e1' }}
-            >
-              <option value="">-- Choisir une catégorie --</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
-
-          {inspectedCategory && (
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', fontSize: '0.9rem' }}>
-              <span><strong>{categoryExpensesList.length}</strong> dépense(s)</span>
-              <span>
-                Total : <strong style={{ color: '#b91c1c' }}>{cad(-categoryExpensesSum, true)}</strong>
-              </span>
-              {inspectedBudgetLimit > 0 && (
-                <span>
-                  Limite : <strong>{cad(inspectedBudgetLimit)}</strong>{' '}
-                  <span style={{ color: inspectedBudgetLimit - categoryExpensesSum < 0 ? '#b91c1c' : '#15803d', fontWeight: 600 }}>
-                    ({cad(inspectedBudgetLimit - categoryExpensesSum, true)} restant)
-                  </span>
-                </span>
-              )}
-              <button
-                type="button"
-                style={btn}
-                onClick={() => {
-                  setCatFilter('Toutes');
-                  setSelCat('all');
-                }}
-              >
-                Fermer
-              </button>
-            </div>
-          )}
-        </div>
-
-        {inspectedCategory && (
-          <div style={{ marginTop: '0.75rem', overflowX: 'auto' }}>
-            {categoryExpensesList.length === 0 ? (
-              <p style={{ color: '#64748b', margin: 0 }}>Aucune dépense enregistrée dans « {inspectedCategory} ».</p>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', background: '#f8fafc' }}>
-                    <th style={{ padding: '0.4rem' }}>Date</th>
-                    <th style={{ padding: '0.4rem' }}>Description</th>
-                    <th style={{ padding: '0.4rem' }}>Source</th>
-                    <th style={{ padding: '0.4rem', textAlign: 'right' }}>Montant</th>
-                    <th style={{ padding: '0.4rem' }}>Catégorie</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryExpensesList.map((tx) => (
-                    <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.4rem', whiteSpace: 'nowrap', color: '#475569' }}>{fmtDate(tx)}</td>
-                      <td style={{ padding: '0.4rem' }}>{tx.description}</td>
-                      <td style={{ padding: '0.4rem', color: '#64748b', fontSize: '0.8rem' }}>{periodLabel(tx)}</td>
-                      <td style={{ padding: '0.4rem', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, color: '#b91c1c' }}>
-                        {cad(tx.amount, true)}
-                      </td>
-                      <td style={{ padding: '0.4rem' }}>
-                        <select
-                          value={tx.category}
-                          onChange={(e) => void onCategoryChange(tx.id, e.target.value)}
-                          style={{ padding: '0.25rem 0.4rem', borderRadius: 4, border: '1px solid #cbd5e1' }}
-                        >
-                          {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
           </div>
         )}
       </section>
