@@ -854,8 +854,12 @@ export default function App() {
       </section>
 
       <section style={{ ...card, marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Comparaison par catégorie (mois / année)</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Comparaison par catégorie (mois / année)</h2>
+        <button type="button" style={btn} onClick={() => setCollapsed((p) => ({ ...p, compare: !p.compare }))}>{collapsed.compare ? 'Afficher' : 'Réduire'}</button>
+      </div>
+      {!collapsed.compare && (
+        <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <label htmlFor="compare-cat-select" style={{ fontSize: '0.88rem', color: '#334155', fontWeight: 500 }}>Catégorie :</label>
             <select
@@ -870,18 +874,20 @@ export default function App() {
               <span style={{ fontSize: '0.84rem', color: '#475569' }}>Limite mensuelle : <strong>{cad(compareBudgetLimit)}</strong></span>
             )}
           </div>
-        </div>
+        
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
           <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
               <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
               <button type="button" style={btn} onClick={() => setMonthlyCollapsed((p) => !p)}>
                 {monthlyCollapsed ? 'Afficher' : 'Réduire'}
               </button>
-              {!monthlyCollapsed && (
-                <div>
-                  {catMonthlyComparison.length === 0 ? (
+            </div>
+            {!monthlyCollapsed && (
+              <div>
+                {catMonthlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -905,21 +911,23 @@ export default function App() {
                 </tbody>
               </table>
             )}
-                </div>
-              )}
               </div>
+            )}
+          </div>
 
           </div>
 
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
               <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
               <button type="button" style={btn} onClick={() => setYearlyCollapsed((p) => !p)}>
                 {yearlyCollapsed ? 'Afficher' : 'Réduire'}
               </button>
-              {!yearlyCollapsed && (
-                <div>
-                  {catYearlyComparison.length === 0 ? (
+            </div>
+            {!yearlyCollapsed && (
+              <div>
+                {catYearlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -945,13 +953,15 @@ export default function App() {
                 </tbody>
               </table>
             )}
-                </div>
-              )}
               </div>
+            )}
+          </div>
 
           </div>
         </div>
-      </section>
+        </div>
+      )}
+    </section>
 
       <section style={{ ...card, marginBottom: '1.25rem' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
