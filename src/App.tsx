@@ -419,6 +419,57 @@ export default function App() {
     [budgets, compareCat]
   );
 
+  const globalBudgetPie = useMemo(() => {
+    const palette = ["#0f766e","#2563eb","#dc2626","#d97706","#7c3aed","#db2777","#0891b2","#4f46e5","#65a30d","#ea580c","#0d9488","#9333ea"];
+    const rawSlices = budgets
+      .filter(
+        (b) =>
+          b.category !== 'Dépôts / Revenus' &&
+          !isExcludedAnalysisCat(b.category) &&
+          Number(b.monthlyLimit) > 0
+      )
+      .map((b) => ({
+        category: b.category,
+        amount: Number(b.monthlyLimit),
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    const total = rawSlices.reduce((sum, s) => sum + s.amount, 0);
+    let cumAngle = 0;
+
+    const slices = rawSlices.map((s, idx) => {
+      const share = total > 0 ? (s.amount / total) * 100 : 0;
+      const sweep = total > 0 ? (s.amount / total) * 360 : 0;
+      const startAngle = cumAngle;
+      const endAngle = cumAngle + sweep;
+      cumAngle = endAngle;
+
+      const cx = 110;
+      const cy = 110;
+      const r = 96;
+      const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+      const x1 = cx + r * Math.cos(toRad(startAngle));
+      const y1 = cy + r * Math.sin(toRad(startAngle));
+      const x2 = cx + r * Math.cos(toRad(endAngle));
+      const y2 = cy + r * Math.sin(toRad(endAngle));
+      const largeArc = sweep > 180 ? 1 : 0;
+
+      const pathData =
+        rawSlices.length === 1 || sweep >= 359.999
+          ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 0 ${cx - 0.01} ${cy - r} Z`
+          : `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+
+      return {
+        ...s,
+        share,
+        pathData,
+        color: palette[idx % palette.length],
+      };
+    });
+
+    return { slices, total };
+  }, [budgets]);
+
   const exportCsv = () => {
     const rows = visibleTx.length ? visibleTx : transactions;
     if (!rows.length) return;
@@ -515,6 +566,72 @@ export default function App() {
         {!collapsed.charts && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+              <div style={card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Budget global par catégorie</h3>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>{cad(globalBudgetPie.total)}</span>
+                </div>
+
+                {globalBudgetPie.slices.length === 0 ? (
+                  <p style={{ color: '#64748b', margin: 0, fontSize: '0.85rem' }}>
+                    Aucune limite de budget définie pour le moment.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <svg width="220" height="220" viewBox="0 0 220 220" style={{ flexShrink: 0 }}>
+                      {globalBudgetPie.slices.map((sl) => {
+                        const active = selCat === sl.category;
+                        return (
+                          <path
+                            key={sl.category}
+                            d={sl.pathData}
+                            fill={sl.color}
+                            stroke={active ? '#0f172a' : '#ffffff'}
+                            strokeWidth={active ? 2.5 : 1.5}
+                            style={{ cursor: 'pointer', opacity: selCat !== 'all' && !active ? 0.55 : 1 }}
+                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
+                          >
+                            <title>{sl.category} : {cad(sl.amount)} ({sl.share.toFixed(1)} % du budget global)</title>
+                          </path>
+                        );
+                      })}
+                    </svg>
+
+                    <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.82rem' }}>
+                      {globalBudgetPie.slices.map((sl) => {
+                        const active = selCat === sl.category;
+                        return (
+                          <div
+                            key={sl.category}
+                            onClick={() => setSelCat((p) => (p === sl.category ? 'all' : sl.category))}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              padding: '0.2rem 0.35rem',
+                              borderRadius: 5,
+                              cursor: 'pointer',
+                              background: active ? '#eff6ff' : 'transparent',
+                              fontWeight: active ? 700 : 400,
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <span style={{ width: 10, height: 10, borderRadius: 2, background: sl.color, flexShrink: 0 }} />
+                              <span>{sl.category}</span>
+                            </span>
+                            <span style={{ whiteSpace: 'nowrap', color: '#334155' }}>
+                              <strong>{sl.share.toFixed(1)} %</strong> <span style={{ color: '#64748b' }}>({cad(sl.amount)})</span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+
               <div style={card}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.8rem', color: '#475569' }}>
                   <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Dépenses vs limite par catégorie</h3>
