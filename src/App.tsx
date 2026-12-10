@@ -132,6 +132,7 @@ export default function App() {
   const [selCat, setSelCat] = useState('all');
   const [compareCat, setCompareCat] = useState<string>(CATEGORIES[0] || '');
   const [xyCat, setXyCat] = useState<string>(CATEGORIES[0] || '');
+  const [xyYear, setXyYear] = useState<string>('all');
 
   const isExcludedAnalysisCat = (cat?: string) => {
     const norm = (cat || '')
@@ -465,9 +466,25 @@ export default function App() {
 
   const activeXyCat = selCat !== 'all' ? selCat : xyCat;
 
+  const xyAvailableYears = useMemo(() => {
+    const years = new Set<string>();
+    for (const tx of transactions) {
+      const k = monthKeyOf(tx.date);
+      if (k !== 'sans-date') {
+        const yr = k.slice(0, 4);
+        if (/^d{4}$/.test(yr)) years.add(yr);
+      }
+    }
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
   const xyChartData = useMemo(() => {
     const allMonthKeys = Array.from(
-      new Set(transactions.map((t) => monthKeyOf(t.date)).filter((k) => k !== 'sans-date'))
+      new Set(
+        transactions
+          .map((t) => monthKeyOf(t.date))
+          .filter((k) => k !== 'sans-date' && (xyYear === 'all' || k.startsWith(xyYear + '-')))
+      )
     ).sort((a, b) => a.localeCompare(b));
 
     const spentByMonth = new Map<string, number>();
@@ -475,6 +492,7 @@ export default function App() {
       if (tx.category !== activeXyCat || tx.amount >= 0) continue;
       const k = monthKeyOf(tx.date);
       if (k === 'sans-date') continue;
+      if (xyYear !== 'all' && !k.startsWith(xyYear + '-')) continue;
       spentByMonth.set(k, (spentByMonth.get(k) ?? 0) + Math.abs(tx.amount));
     }
 
@@ -488,7 +506,7 @@ export default function App() {
 
     const maxVal = points.reduce((m, p) => Math.max(m, p.amount), monthlyLimit);
     return { points, maxVal, monthlyLimit };
-  }, [transactions, budgets, activeXyCat]);
+  }, [transactions, budgets, activeXyCat, xyYear]);
 
   const exportCsv = () => {
     const rows = visibleTx.length ? visibleTx : transactions;
@@ -590,6 +608,18 @@ export default function App() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
                   <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a' }}>Évolution mensuelle (XY) — {activeXyCat}</h3>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <label htmlFor="xy-year-select" style={{ fontSize: '0.84rem', color: '#475569' }}>Année :</label>
+                    <select
+                      id="xy-year-select"
+                      value={xyYear}
+                      onChange={(e) => setXyYear(e.target.value)}
+                      style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                    >
+                      <option value="all">Toutes les années</option>
+                      {xyAvailableYears.map((yr) => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                    </select>
                     <label htmlFor="xy-cat-select" style={{ fontSize: '0.84rem', color: '#475569' }}>Catégorie :</label>
                     <select
                       id="xy-cat-select"
