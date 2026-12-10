@@ -959,69 +959,7 @@ export default function App() {
         )}
       </section>
 
-      <section style={{ ...card, marginBottom: '1.25rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
-          <div>
-            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
-            {catMonthlyComparison.length === 0 ? (
-              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
-                    <th style={{ padding: '0.35rem' }}>Mois</th>
-                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Dépensé</th>
-                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs mois préc.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {catMonthlyComparison.map((r) => (
-                    <tr key={r.key} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.35rem' }}>{r.label} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
-                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
-                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
-                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          <div>
-            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
-            {catYearlyComparison.length === 0 ? (
-              <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
-                    <th style={{ padding: '0.35rem' }}>Année</th>
-                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Total</th>
-                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>Moy. / mois</th>
-                    <th style={{ padding: '0.35rem', textAlign: 'right' }}>vs année préc.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {catYearlyComparison.map((r) => (
-                    <tr key={r.year} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.35rem', fontWeight: 600 }}>{r.year} <span style={{ color: '#64748b', fontSize: '0.78rem' }}>({r.count})</span></td>
-                      <td style={{ padding: '0.35rem', textAlign: 'right', fontWeight: 600, color: '#b91c1c' }}>{cad(-r.spent, true)}</td>
-                      <td style={{ padding: '0.35rem', textAlign: 'right', color: '#334155' }}>{cad(-r.avgMonthly, true)}</td>
-                      <td style={{ padding: '0.35rem', textAlign: 'right', color: r.diff === null ? '#64748b' : r.diff > 0 ? '#b91c1c' : '#15803d' }}>
-                        {r.diff === null ? '—' : `${cad(r.diff, true)}${r.pct !== null ? ` (${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(1)} %)` : ''}`}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section style={{ marginBottom: '1.25rem' }}>
+            <section style={{ marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Résumé par catégorie</h2>
           <button type="button" style={btn} onClick={() => setCollapsed((p) => ({ ...p, summary: !p.summary }))}>{collapsed.summary ? 'Afficher' : 'Réduire'}</button>
