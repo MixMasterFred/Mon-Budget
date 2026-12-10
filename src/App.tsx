@@ -131,6 +131,8 @@ export default function App() {
   const [selMonth, setSelMonth] = useState('all');
   const [selCat, setSelCat] = useState('all');
   const [compareCat, setCompareCat] = useState<string>(CATEGORIES[0] || '');
+  const [monthlyCollapsed, setMonthlyCollapsed] = useState<boolean>(false);
+  const [yearlyCollapsed, setYearlyCollapsed] = useState<boolean>(false);
   const [xyCat, setXyCat] = useState<string>(CATEGORIES[0] || '');
   const [xyYear, setXyYear] = useState<string>('all');
 
@@ -872,8 +874,15 @@ export default function App() {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
           <div>
-            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
-            {catMonthlyComparison.length === 0 ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Mois à mois — {compareCat}</h3>
+              <button type="button" style={btn} onClick={() => setMonthlyCollapsed((p) => !p)}>
+                {monthlyCollapsed ? 'Afficher' : 'Réduire'}
+              </button>
+            </div>
+            {!monthlyCollapsed && (
+              <div>
+                {catMonthlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -897,11 +906,21 @@ export default function App() {
                 </tbody>
               </table>
             )}
+              </div>
+            )}
+
           </div>
 
           <div>
-            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
-            {catYearlyComparison.length === 0 ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.94rem' }}>Année à année — {compareCat}</h3>
+              <button type="button" style={btn} onClick={() => setYearlyCollapsed((p) => !p)}>
+                {yearlyCollapsed ? 'Afficher' : 'Réduire'}
+              </button>
+            </div>
+            {!yearlyCollapsed && (
+              <div>
+                {catYearlyComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0, fontSize: '0.86rem' }}>Aucune dépense annuelle dans cette catégorie.</p>
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
@@ -927,6 +946,9 @@ export default function App() {
                 </tbody>
               </table>
             )}
+              </div>
+            )}
+
           </div>
         </div>
       </section>
