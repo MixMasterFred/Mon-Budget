@@ -1,5 +1,20 @@
 import { normalizeMerchantKey, type Transaction } from './rbcParser';
 
+const FORCE_EXPENSE_PATTERNS = [
+  /caa\s+quebec/i,
+  /\badhesion\b/i,
+  /\badhésion\b/i,
+];
+
+function normalizeExpenseSign(description: string, amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
+  if (FORCE_EXPENSE_PATTERNS.some((re) => re.test(description))) {
+    return -Math.abs(amount);
+  }
+  return amount;
+}
+
+
 
 
 function stripAccents(str: string): string {
@@ -226,7 +241,7 @@ export function parseCsvTransactions(
       date: parsedDate,
       description,
       merchantKey: normalizeMerchantKey(description),
-      amount: signedAmount,
+      amount: normalizeExpenseSign(typeof description === "string" ? description : "", signedAmount),
       category: guessCsvCategory(description, signedAmount),
       sourceBatchId: batchId,
       sourceFileName: fileName,

@@ -1,6 +1,21 @@
 import type { ExtractedLine } from './pdfReader';
 import type { Transaction } from './rbcParser';
 
+const FORCE_EXPENSE_PATTERNS = [
+  /caa\s+quebec/i,
+  /\badhesion\b/i,
+  /\badhésion\b/i,
+];
+
+function normalizeExpenseSign(description: string, amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
+  if (FORCE_EXPENSE_PATTERNS.some((re) => re.test(description))) {
+    return -Math.abs(amount);
+  }
+  return amount;
+}
+
+
 
 
 const MONTH_TOKEN =
@@ -312,7 +327,7 @@ export function parseCibcCreditCard(lines: ExtractedLine[]): Transaction[] {
       date: toIsoDate(txDate, statementYear),
       description,
       merchantKey: buildMerchantKey(description),
-      amount: signedAmount,
+      amount: normalizeExpenseSign(typeof description === "string" ? description : "", signedAmount),
       category: mapCibcCategory(text, description, isPayment),
     });
   }

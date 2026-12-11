@@ -19,6 +19,21 @@ import {
 
 import { parseStatementDateFr, extractFinalStatementAmount, cleanStatementDescription } from './utils/pdfReader';
 
+const FORCE_EXPENSE_PATTERNS = [
+  /caa\s+quebec/i,
+  /\badhesion\b/i,
+  /\badhésion\b/i,
+];
+
+function normalizeExpenseSign(description: string, amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
+  if (FORCE_EXPENSE_PATTERNS.some((re) => re.test(description))) {
+    return -Math.abs(amount);
+  }
+  return amount;
+}
+
+
 
 const CATEGORIES = [
   ...OFFICIAL_CATEGORIES,
@@ -212,7 +227,7 @@ export default function App() {
           const fAmt = isPay ? -Math.abs(ftx.amount) : ftx.amount;
           const fCat = isPay && (!learned || learned === "Dépôts / Revenus") ? "À vérifier" : (learned ?? ftx.category);
           const __s = fixSentTx(ftx, file.name);
-          added.push({ ...__s, date: __s.date, amount: __s.amount < 0 ? __s.amount : fAmt, category: __s.amount < 0 && fCat === "Dépôts / Revenus" ? "À vérifier" : fCat, sourceBatchId: batchId, sourceFileName: file.name });
+          added.push({ ...__s, date: __s.date, amount: normalizeExpenseSign(String((__s as { description?: string; raw?: string }).description ?? (__s as { raw?: string }).raw ?? ""), __s.amount < 0 ? __s.amount : fAmt), category: __s.amount < 0 && fCat === "Dépôts / Revenus" ? "À vérifier" : fCat, sourceBatchId: batchId, sourceFileName: file.name });
         }
       }
       const next = [...transactions, ...added];
@@ -436,7 +451,7 @@ export default function App() {
     ];
     const rawSlices = budgets
       .filter((b) => b.category !== 'Dépôts / Revenus' && !isExcludedAnalysisCat(b.category) && Number(b.monthlyLimit) > 0)
-      .map((b) => ({ category: b.category, amount: Number(b.monthlyLimit) }))
+      .map((b) => ({ category: b.category, amount: Number(b.monthlyLimit)}))
       .sort((a, b) => b.amount - a.amount);
 
     const total = rawSlices.reduce((sum, s) => sum + s.amount, 0);
