@@ -407,6 +407,72 @@ function buildTransaction(
   };
 }
 
+
+const RBC_FR_MONTHS: Record<string, string> = {
+  janv: '01', jan: '01', janvier: '01',
+  fevr: '02', 'févr': '02', fev: '02', 'fév': '02', fevrier: '02', 'février': '02',
+  mars: '03', mar: '03',
+  avr: '04', avril: '04', apr: '04',
+  mai: '05', may: '05',
+  juin: '06', jun: '06',
+  juil: '07', jul: '07', juillet: '07',
+  aout: '08', 'août': '08', aug: '08',
+  sept: '09', sep: '09', septembre: '09',
+  oct: '10', octobre: '10',
+  nov: '11', novembre: '11',
+  dec: '12', 'déc': '12', decembre: '12', 'décembre': '12',
+};
+
+function parseStatementDateFr(rawDate: string, fallbackYear = '2026'): string | null {
+  const s = rawDate.trim().toLowerCase().replace(/\./g, '');
+  const mMonthDay = s.match(/([a-zàâéèêëîïôùûüç]+)\s+(\d{1,2})(?:\s+(\d{4}))?/i);
+  if (mMonthDay) {
+    const mo = RBC_FR_MONTHS[mMonthDay[1]];
+    if (mo) {
+      return `${mMonthDay[3] || fallbackYear}-${mo}-${mMonthDay[2].padStart(2, '0')}`;
+    }
+  }
+  const mDayMonth = s.match(/(\d{1,2})\s+([a-zàâéèêëîïôùûüç]+)(?:\s+(\d{4}))?/i);
+  if (mDayMonth) {
+    const mo = RBC_FR_MONTHS[mDayMonth[2]];
+    if (mo) {
+      return `${mDayMonth[3] || fallbackYear}-${mo}-${mDayMonth[1].padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function extractFinalStatementAmount(line: string): number | null {
+  const withoutPercent = line.replace(/-?\d+(?:[\s\u00a0,]\d{3})*(?:[.,]\d{1,4})\s*%/g, ' ');
+  const matches = [...withoutPercent.matchAll(/([+-]?\s*\$?\s*\d{1,3}(?:[\s\u00a0,]\d{3})*(?:[.,]\d{2})|[+-]?\s*\d+(?:[.,]\d{2}))/g)];
+  if (matches.length === 0) return null;
+  const lastRaw = matches[matches.length - 1][1].replace(/[\s\u00a0$]/g, '').replace(',', '.');
+  const num = Number(lastRaw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function cleanStatementDescription(desc: string): string {
+  return desc
+    .replace(/Date\s+de\s+l'opér\.?\s*Date\s+de\s+l'inscr\.?\s*Description\s*Taux\s+d'intérêt\s+annuel\s*Montant\s*\(\$\)/gi, '')
+    .replace(/del'opér\.?\s*del'inser\.?\s*Description\s*Taux\s+d'intérêt\s+annuel\s*Montant\s*\(\$\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+const RBC_FORCE_EXPENSE_PATTERNS = [
+  /caa\s+quebec/i,
+  /\badhesion\b/i,
+  /\badhésion\b/i,
+];
+
+function normalizeExpenseSign(description: string, amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
+  if (RBC_FORCE_EXPENSE_PATTERNS.some((re) => re.test(description))) {
+    return -Math.abs(amount);
+  }
+  return amount;
+}
+
 export function parseRbcTransactions(
   lines: PdfLineItem[],
   batchId?: string,
@@ -428,7 +494,8 @@ export function parseRbcTransactions(
     }
     if (isIgnoredLine(rawText)) continue;
 
-    const detectedDate = detectDate(item, rawText, pendingDescriptions, statementYear, hasJan);
+    const detectedDate = detectDate(item, rawText, pendingDescriptions, statementYear, hasJan)
+      ?? parseStatementDateFr(rawText, statementYear);
     if (detectedDate) {
       currentDate = detectedDate;
     }
@@ -447,8 +514,10 @@ export function parseRbcTransactions(
       continue;
     }
 
-    const combinedRaw = [...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim();
-    const txAmount = tokenAmount ?? amounts[0];
+    const combinedRaw = cleanStatementDescription([...pendingDescriptions, textNoAmounts].filter(Boolean).join(' ').trim());
+    const finalLineAmount = extractFinalStatementAmount(rawText);
+    const baseTxAmount = finalLineAmount ?? tokenAmount ?? amounts[amounts.length - 1] ?? amounts[0];
+    const txAmount = normalizeExpenseSign(combinedRaw, baseTxAmount);
     pendingDescriptions = [];
 
     const tx = buildTransaction(
