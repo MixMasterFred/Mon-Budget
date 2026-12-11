@@ -1,6 +1,8 @@
 import type { ExtractedLine } from './pdfReader';
 import type { Transaction } from './rbcParser';
 
+
+
 const MONTH_TOKEN =
   '(?:janv?|févr?|fevr?|mars|avr|mai|juin|juil|jlt|août|aout|aoû|sept?|oct|nov|déc|dec)';
 
@@ -49,7 +51,7 @@ function toIsoDate(dateLabel: string, year = '2026'): string {
   return `${year}-${month}-${day}`;
 }
 
-function buildMerchantKey(description: string): string {
+function buildMerchantKey(description: string) {
   const cleaned = stripAccents(description)
     .toUpperCase()
     .replace(/#\d+/g, ' ')

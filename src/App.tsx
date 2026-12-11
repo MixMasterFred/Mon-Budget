@@ -17,6 +17,9 @@ import {
   type CategoryBudget,
 } from './utils/db';
 
+import { parseStatementDateFr, extractFinalStatementAmount, cleanStatementDescription } from './utils/pdfReader';
+
+
 const CATEGORIES = [
   ...OFFICIAL_CATEGORIES,
   'Hypothèque',
@@ -112,6 +115,7 @@ function fixSentTx(tx: Transaction, fileName?: string): Transaction {
   return { ...tx, date, amount, category };
 }
 export default function App() {
+  void parseStatementDateFr; void extractFinalStatementAmount; void cleanStatementDescription;
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const loadedRef = useRef(false);
   const csvRef = useRef<HTMLInputElement | null>(null);
