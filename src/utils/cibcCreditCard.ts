@@ -18,6 +18,50 @@ function normalizeExpenseSign(description: string, amount: number): number {
 
 
 
+
+const CIBC_FR_MONTHS: Record<string, string> = {
+  janv: '01', jan: '01', janvier: '01',
+  fevr: '02', 'févr': '02', fev: '02', 'fév': '02', fevrier: '02', 'février': '02',
+  mars: '03', mar: '03',
+  avr: '04', avril: '04', apr: '04',
+  mai: '05', may: '05',
+  juin: '06', jun: '06',
+  juil: '07', jul: '07', juillet: '07',
+  aout: '08', 'août': '08', aug: '08',
+  sept: '09', sep: '09', septembre: '09',
+  oct: '10', octobre: '10',
+  nov: '11', novembre: '11',
+  dec: '12', 'déc': '12', decembre: '12', 'décembre': '12',
+};
+
+function parseStatementDateFr(rawDate: string, fallbackYear = '2026'): string | null {
+  const s = rawDate.trim().toLowerCase().replace(/\./g, '');
+  const mMonthDay = s.match(/([a-zàâéèêëîïôùûüç]+)\s+(\d{1,2})(?:\s+(\d{4}))?/i);
+  if (mMonthDay) {
+    const mo = CIBC_FR_MONTHS[mMonthDay[1]];
+    if (mo) {
+      return `${mMonthDay[3] || fallbackYear}-${mo}-${mMonthDay[2].padStart(2, '0')}`;
+    }
+  }
+  const mDayMonth = s.match(/(\d{1,2})\s+([a-zàâéèêëîïôùûüç]+)(?:\s+(\d{4}))?/i);
+  if (mDayMonth) {
+    const mo = CIBC_FR_MONTHS[mDayMonth[2]];
+    if (mo) {
+      return `${mDayMonth[3] || fallbackYear}-${mo}-${mDayMonth[1].padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function extractFinalStatementAmount(line: string): number | null {
+  const withoutPercent = line.replace(/-?\d+(?:[\s\u00a0,]\d{3})*(?:[.,]\d{1,4})\s*%/g, ' ');
+  const matches = [...withoutPercent.matchAll(/([+-]?\s*\$?\s*\d{1,3}(?:[\s\u00a0,]\d{3})*(?:[.,]\d{2})|[+-]?\s*\d+(?:[.,]\d{2}))/g)];
+  if (matches.length === 0) return null;
+  const lastRaw = matches[matches.length - 1][1].replace(/[\s\u00a0$]/g, '').replace(',', '.');
+  const num = Number(lastRaw);
+  return Number.isFinite(num) ? Math.abs(num) : null;
+}
+
 const MONTH_TOKEN =
   '(?:janv?|févr?|fevr?|mars|avr|mai|juin|juil|jlt|août|aout|aoû|sept?|oct|nov|déc|dec)';
 
@@ -286,13 +330,13 @@ export function parseCibcCreditCard(lines: ExtractedLine[]): Transaction[] {
 
     const [, txDate, , restAfterDates] = dateMatch;
     const amountMatch = restAfterDates.match(AMOUNT_AT_END_REGEX);
-    if (!amountMatch) continue;
-
-    const rawAmountStr = amountMatch[1];
-    const parsedAbsAmount = parseFrAmount(rawAmountStr);
+    const finalAmtFromLine = extractFinalStatementAmount(text);
+    const parsedAbsAmount = finalAmtFromLine ?? (amountMatch ? parseFrAmount(amountMatch[1]) : NaN);
     if (Number.isNaN(parsedAbsAmount)) continue;
-
-    let beforeAmount = restAfterDates.slice(0, amountMatch.index).trim();
+    const rawAmountStr = amountMatch ? amountMatch[1] : String(parsedAbsAmount);
+    let beforeAmount = amountMatch
+      ? restAfterDates.slice(0, amountMatch.index).trim()
+      : restAfterDates.replace(/-?\d+(?:[\s\u00a0,]\d{3})*[.,]\d{2}\s*\$?\s*$/, '').trim();
 
     // Si la ligne suivante est une suite de description (pas une nouvelle date ni une catégorie)
     const nextLine = lines[i + 1]?.text.trim() ?? '';
@@ -324,7 +368,7 @@ export function parseCibcCreditCard(lines: ExtractedLine[]): Transaction[] {
 
     results.push({
       id,
-      date: toIsoDate(txDate, statementYear),
+      date: parseStatementDateFr(txDate, statementYear) ?? toIsoDate(txDate, statementYear),
       description,
       merchantKey: buildMerchantKey(description),
       amount: normalizeExpenseSign(typeof description === "string" ? description : "", signedAmount),
